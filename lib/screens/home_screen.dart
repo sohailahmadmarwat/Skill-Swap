@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
+import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/student_card.dart';
@@ -11,7 +15,14 @@ import '../widgets/user_avatar.dart';
 // ListView.builder, Sets, Maps, Conditional operators, Card, ListTile,
 // UserAvatar with first-letter fallback, BottomNavigationBar, and Navigation.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.firestoreService,
+    this.profilesStreamFactory,
+  });
+
+  final CloudFirestoreService? firestoreService;
+  final Stream<List<Student>> Function()? profilesStreamFactory;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -31,82 +42,129 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  // Notifications state
-  bool _hasUnreadNotification = true;
-  final List<String> _notifications = [
-    'Sara Ahmed sent you a swap request for Figma!',
-    'Ayesha Khan is now available for UI/UX Design.',
-  ];
-
   // Master list of students
-  final List<Student> _students = [
-    const Student(
-      name: 'Ayesha Khan',
-      department: 'SE - 2nd Year',
-      teaches: 'UI/UX Design',
-      wants: 'Web Development',
-      rating: 4.9,
-      reviews: 14,
-      image:
-          null, // No image provided -> Demonstrates first letter 'A' fallback!
-      teachSkills: ['UI/UX Design', 'Figma', 'Prototyping'],
-      learnSkills: ['Flutter', 'Web Development'],
-    ),
-    const Student(
-      name: 'Sohail',
-      department: 'CS - 3rd Year',
-      teaches: 'Python',
-      wants: 'Figma',
-      rating: 4.8,
-      reviews: 12,
-      image: 'assets/images/student1.png',
-      teachSkills: [
-        'Python',
-        'Web Development',
-        'UI/UX Design',
-        'Data Structures',
-      ],
-      learnSkills: ['Figma', 'Graphic Design', 'Machine Learning'],
-    ),
-    const Student(
-      name: 'Sara Ahmed',
-      department: 'SE - 2nd Year',
-      teaches: 'Graphic Design',
-      wants: 'Python',
-      rating: 4.6,
-      reviews: 8,
-      image: 'assets/images/student4.png',
-      teachSkills: ['Design', 'Figma', 'Graphic Design'],
-      learnSkills: ['Python', 'Dart'],
-    ),
-    const Student(
-      name: 'Usman Tariq',
-      department: 'CS - 4th Year',
-      teaches: 'Data Science',
-      wants: 'Devops',
-      rating: 4.7,
-      reviews: 10,
-      image: 'assets/images/student3.png',
-      teachSkills: ['Data Science', 'Machine Learning', 'Python'],
-      learnSkills: ['Devops', 'Cloud'],
-    ),
-    const Student(
-      name: 'Hamza Malik',
-      department: 'BEE - 2nd Semester',
-      teaches: 'Guitar',
-      wants: 'English Speaking',
-      rating: 4.2,
-      reviews: 5,
-      image: null, // Demonstrates first letter 'H' fallback!
-      teachSkills: ['Guitar', 'Music Theory'],
-      learnSkills: ['English Speaking'],
-    ),
-  ];
+  final List<Student> _students = [];
+  StreamSubscription<List<Student>>? _profilesSubscription;
+  Completer<void>? _refreshCompleter;
+  CloudFirestoreService? _firestoreService;
+  bool _isLoading = true;
+  bool _isRefreshing = false;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscribeToProfiles();
+  }
 
   @override
   void dispose() {
+    unawaited(_profilesSubscription?.cancel());
     _searchController.dispose();
     super.dispose();
+  }
+
+  Stream<List<Student>> _createProfilesStream() {
+    final streamFactory = widget.profilesStreamFactory;
+    if (streamFactory != null) return streamFactory();
+
+    final service =
+        widget.firestoreService ??
+        (_firestoreService ??= CloudFirestoreService());
+    return service.watchPublicProfiles();
+  }
+
+  void _subscribeToProfiles() {
+    _profilesSubscription = _createProfilesStream().listen(
+      (students) {
+        if (!mounted) return;
+        setState(() {
+          _students
+            ..clear()
+            ..addAll(students);
+          _isLoading = false;
+          _loadError = null;
+        });
+        _completeRefresh();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _loadError = _profileErrorMessage(error);
+        });
+        _completeRefresh();
+      },
+    );
+  }
+
+  void _cancelProfilesSubscription() {
+    final subscription = _profilesSubscription;
+    _profilesSubscription = null;
+    if (subscription == null) return;
+
+    unawaited(
+      subscription.cancel().catchError((Object error, StackTrace stackTrace) {
+        debugPrint('Could not cancel the previous profile listener: $error');
+      }),
+    );
+  }
+
+  void _completeRefresh() {
+    final completer = _refreshCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  String _profileErrorMessage(Object error) {
+    if (error is FirebaseException) {
+      return switch (error.code) {
+        'permission-denied' ||
+        'unauthenticated' => 'Sign in again to discover student profiles.',
+        'unavailable' || 'network-request-failed' =>
+          'Student discovery is temporarily unavailable. Check your connection and retry.',
+        _ => 'Could not load student profiles (${error.code}). Please retry.',
+      };
+    }
+    if (error is FormatException) {
+      return 'A student profile contains invalid data. Please retry later.';
+    }
+    return 'Could not load student profiles. Check your connection and retry.';
+  }
+
+  Future<void> _refreshStudents() async {
+    if (_isRefreshing) return;
+
+    final completer = Completer<void>();
+    _refreshCompleter = completer;
+    setState(() {
+      _isRefreshing = true;
+      _loadError = null;
+      _isLoading = _students.isEmpty;
+    });
+
+    try {
+      _cancelProfilesSubscription();
+      if (!mounted) return;
+      _subscribeToProfiles();
+      await completer.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () {
+          if (!mounted) return;
+          setState(() {
+            _isLoading = false;
+            _loadError =
+                'Refreshing student profiles timed out. Check your connection and retry.';
+          });
+        },
+      );
+    } finally {
+      _refreshCompleter = null;
+      if (mounted) {
+        setState(() => _isRefreshing = false);
+      }
+    }
   }
 
   // Dynamic Greeting Function using DateTime and Conditional operators
@@ -121,35 +179,56 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Filtered list of students based on search query and category sets
-  List<Student> get _filteredStudents {
-    final currentUserName = UserSession.currentUser.name.trim().toLowerCase();
-    return _students.where((student) {
-      // Exclude logged in user from peer swapper listing
-      if (student.name.trim().toLowerCase() == currentUserName) {
-        return false;
-      }
-
-      final matchesQuery =
-          _searchQuery.isEmpty ||
-          student.name.toLowerCase().contains(_searchQuery) ||
-          student.teaches.toLowerCase().contains(_searchQuery) ||
-          student.wants.toLowerCase().contains(_searchQuery);
-
-      final matchesCategory =
-          _selectedCategories.isEmpty ||
-          _selectedCategories.contains(student.category);
-
-      return matchesQuery && matchesCategory;
-    }).toList();
+  List<Student> get _otherStudents {
+    final currentUid = UserSession.userId;
+    final students = _students
+        .where(
+          (student) =>
+              student.id != null &&
+              (currentUid == null || student.id != currentUid),
+        )
+        .toList();
+    students.sort(
+      (first, second) =>
+          first.name.toLowerCase().compareTo(second.name.toLowerCase()),
+    );
+    return students;
   }
 
-  // Toggle favorite using Dart Set.add / remove
-  void _toggleFavorite(String name) {
+  List<Student> get _filteredStudents {
+    return _otherStudents
+        .where((student) {
+          final searchableValues = [
+            student.name,
+            student.department,
+            student.teaches,
+            student.wants,
+            student.category,
+            ...student.teachSkills,
+            ...student.learnSkills,
+          ];
+          final matchesQuery =
+              _searchQuery.isEmpty ||
+              searchableValues.any(
+                (value) => value.toLowerCase().contains(_searchQuery),
+              );
+          final categories = {
+            categoryOf(student.teaches),
+            ...student.teachSkills.map(categoryOf),
+          };
+          final matchesCategory =
+              _selectedCategories.isEmpty ||
+              categories.any(_selectedCategories.contains);
+          return matchesQuery && matchesCategory;
+        })
+        .toList(growable: false);
+  }
+
+  void _toggleFavorite(Student student) {
+    final uid = student.id;
+    if (uid == null) return;
     setState(() {
-      if (!_favorites.add(name)) {
-        _favorites.remove(name);
-      }
+      if (!_favorites.add(uid)) _favorites.remove(uid);
     });
   }
 
@@ -167,10 +246,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Interactive notifications modal sheet
   void _showNotificationsSheet() {
-    setState(() {
-      _hasUnreadNotification = false;
-    });
-
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF131230),
@@ -178,83 +253,32 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Notifications',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (_notifications.isNotEmpty)
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _notifications.clear();
-                              _hasUnreadNotification = false;
-                            });
-                            setSheetState(() {});
-                          },
-                          child: const Text(
-                            'Clear All',
-                            style: TextStyle(color: AppColors.accentCyan),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const Divider(color: AppColors.cardBorder),
-                  if (_notifications.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: Text(
-                          'No new notifications',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
-                      ),
-                    )
-                  else
-                    ..._notifications.map((notif) {
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(12),
-                        decoration: AppColors.glassBoxDecoration(radius: 12),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.notifications_active_rounded,
-                              color: AppColors.accentCyan,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                notif,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
+        return const Padding(
+          padding: EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Notifications',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            );
-          },
+              Divider(color: AppColors.cardBorder),
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(
+                    'No new notifications',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -263,6 +287,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final visibleStudents = _filteredStudents;
+    final showStatus =
+        _loadError != null ||
+        (_isLoading && _students.isEmpty) ||
+        visibleStudents.isEmpty;
+    final statusCount = showStatus ? 1 : 0;
 
     return Scaffold(
       key: _scaffoldKey,
@@ -270,21 +299,32 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: const AppDrawer(currentRoute: '/home'),
       // Safe Area Body
       body: SafeArea(
-        child: ListView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
-          itemCount: visibleStudents.length + 1,
-          itemBuilder: (context, index) {
-            // Index 0 renders the full Home Dashboard header
-            if (index == 0) {
-              return _buildDashboardHeader();
-            }
-            final student = visibleStudents[index - 1];
-            return StudentCard(
-              student: student,
-              isFavorite: _favorites.contains(student.name),
-              onFavoriteToggle: () => _toggleFavorite(student.name),
-            );
-          },
+        child: RefreshIndicator(
+          onRefresh: _refreshStudents,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: visibleStudents.length + 1 + statusCount,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _buildDashboardHeader(
+                  students: _otherStudents,
+                  visibleCount: visibleStudents.length,
+                );
+              }
+              if (showStatus && index == 1) {
+                return _buildProfileStatus();
+              }
+
+              final student = visibleStudents[index - 1 - statusCount];
+              return StudentCard(
+                key: ValueKey(student.id),
+                student: student,
+                isFavorite: _favorites.contains(student.id),
+                onFavoriteToggle: () => _toggleFavorite(student),
+              );
+            },
+          ),
         ),
       ),
       // Bottom Navigation Bar with dark neon styling
@@ -292,14 +332,97 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Everything above the student list (Header, Banner, Categories, Match card)
-  Widget _buildDashboardHeader() {
+  Widget _buildProfileStatus() {
+    final error = _loadError;
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: Column(
+          children: [
+            Text(
+              error,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _refreshStudents,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_isLoading && _students.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: CircularProgressIndicator(color: AppColors.accentCyan),
+        ),
+      );
+    }
+
+    final hasNoOtherStudents = _otherStudents.isEmpty;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      child: Column(
+        children: [
+          Text(
+            hasNoOtherStudents
+                ? 'No other students have joined yet.'
+                : 'No students match your search or filters.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+          if (!hasNoOtherStudents &&
+              (_searchQuery.isNotEmpty || _selectedCategories.isNotEmpty)) ...[
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() {
+                  _searchQuery = '';
+                  _selectedCategories.clear();
+                });
+              },
+              child: const Text('Clear filters'),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: _refreshStudents,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Refresh'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDashboardHeader({
+    required List<Student> students,
+    required int visibleCount,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 12),
+          if (UserSession.currentUser.teachSkills.isEmpty &&
+              UserSession.currentUser.learnSkills.isEmpty &&
+              UserSession.currentUser.teaches.trim().isEmpty &&
+              UserSession.currentUser.wants.trim().isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TextButton.icon(
+                onPressed: () => Navigator.pushNamed(context, '/edit-profile'),
+                icon: const Icon(Icons.add),
+                label: const Text('Add your skills to get matches'),
+              ),
+            ),
 
           // Top Bar: App title, Notification Bell, User Avatar (opens Drawer)
           Row(
@@ -335,31 +458,13 @@ class _HomeScreenState extends State<HomeScreen> {
               // Notification Bell & Yahya Avatar
               Row(
                 children: [
-                  // Bell Icon with unread badge
-                  Stack(
-                    children: [
-                      IconButton(
-                        icon: const Icon(
-                          Icons.notifications_outlined,
-                          color: Colors.white,
-                          size: 24,
-                        ),
-                        onPressed: _showNotificationsSheet,
-                      ),
-                      if (_hasUnreadNotification && _notifications.isNotEmpty)
-                        Positioned(
-                          right: 12,
-                          top: 12,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: Colors.redAccent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                    ],
+                  IconButton(
+                    icon: const Icon(
+                      Icons.notifications_outlined,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                    onPressed: _showNotificationsSheet,
                   ),
                   const SizedBox(width: 4),
                   // User Avatar: Clicking opens Drawer
@@ -562,12 +667,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 22),
 
-          // Section 2: New Matches For You (with Ayesha Khan card)
+          // Section 2: Students to Discover
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'New Matches For You',
+                'Students to Discover',
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -590,90 +695,14 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
-          // Featured Match Card (Ayesha Khan)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: AppColors.glassBoxDecoration(radius: 16),
-            child: Row(
-              children: [
-                // Avatar with dynamic 'A' first-letter fallback
-                const UserAvatar(
-                  name: 'Ayesha Khan',
-                  image: null,
-                  radius: 24,
-                  showGlow: true,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Ayesha Khan',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Web Development • UI/UX Design',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      // Skill hashtags (Wrap prevents any overflow)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          _buildHashTag('#Figma'),
-                          _buildHashTag('#Design'),
-                          _buildHashTag('#UI/UX'),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                // Gradient "Connect" Button
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () {
-                    // Navigate to Send Swap Request screen
-                    Navigator.pushNamed(context, '/request');
-                  },
-                  child: const Text(
-                    'Connect',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _buildFeaturedStudent(students),
           const SizedBox(height: 20),
 
-          // Section 3: Available Matches Title
+          // Section 3: Available Students Title
           Text(
             _selectedCategories.isEmpty
-                ? 'All Skill Swappers (${_filteredStudents.length})'
-                : 'Filtered: ${_selectedCategories.first} (${_filteredStudents.length})',
+                ? 'All Skill Swappers ($visibleCount)'
+                : 'Filtered: ${_selectedCategories.first} ($visibleCount)',
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
@@ -681,6 +710,125 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeaturedStudent(List<Student> students) {
+    if (students.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: AppColors.glassBoxDecoration(radius: 16),
+        child: Text(
+          _loadError != null
+              ? 'Student profiles could not be loaded.'
+              : _isLoading
+              ? 'Loading student profiles...'
+              : 'No students to discover yet.',
+          style: const TextStyle(color: AppColors.textSecondary),
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    final student = students.first;
+    final skills = {...student.teachSkills, ...student.learnSkills}.take(3);
+    final teachingSkills = student.teachSkills.isNotEmpty
+        ? student.teachSkills.join(', ')
+        : student.teaches;
+    final learningSkills = student.learnSkills.isNotEmpty
+        ? student.learnSkills.join(', ')
+        : student.wants;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: AppColors.glassBoxDecoration(radius: 16),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => Navigator.pushNamed(
+              context,
+              '/student-detail',
+              arguments: student,
+            ),
+            child: UserAvatar(
+              name: student.name,
+              image: student.image,
+              radius: 24,
+              showGlow: true,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => Navigator.pushNamed(
+                context,
+                '/student-detail',
+                arguments: student,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    student.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    student.department,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Teaches: $teachingSkills\nWants: $learningSkills',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: skills
+                        .map((skill) => _buildHashTag('#$skill'))
+                        .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () =>
+                Navigator.pushNamed(context, '/request', arguments: student),
+            child: const Text(
+              'Connect',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+          ),
         ],
       ),
     );

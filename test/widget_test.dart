@@ -4,6 +4,6 @@ import 'package:skill_swap/main.dart';
 
 void main() {
   testWidgets('App opens without crashing', (WidgetTester tester) async {
-    await tester.pumpWidget(const SkillSwapApp());
+    await tester.pumpWidget(SkillSwapApp(sessionRestorer: () async => null));
   });
 }

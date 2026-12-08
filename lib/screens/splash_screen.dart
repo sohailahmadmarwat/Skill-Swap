@@ -1,11 +1,75 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../models/student.dart';
+import '../models/user_session.dart';
+import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
 
 // Screen 1: Splash Screen
 // Demonstrates: StatelessWidget, Stack, Container, BoxDecoration, Image.asset,
 // Column, SizedBox, ElevatedButton, Text, and Navigation.
-class SplashScreen extends StatelessWidget {
-  const SplashScreen({super.key});
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key, this.sessionRestorer});
+
+  final Future<Student?> Function()? sessionRestorer;
+
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final authService = widget.sessionRestorer == null
+          ? FirebaseAuthService()
+          : null;
+      final profile =
+          await (widget.sessionRestorer?.call() ??
+              authService!.restoreCurrentUser());
+      if (profile == null) {
+        final user = authService?.currentUser;
+        if (mounted && user != null && !user.emailVerified) {
+          Navigator.pushReplacementNamed(context, '/verify-email');
+        }
+        return;
+      }
+      if (!mounted) return;
+
+      final uid = profile.id;
+      if (uid == null) {
+        throw StateError('The loaded profile has no user ID.');
+      }
+      UserSession.setAuthenticatedUser(uid: uid, profile: profile);
+      Navigator.pushReplacementNamed(context, '/home');
+    } on FirebaseAuthException catch (error) {
+      _showRestoreError(error.message ?? 'Could not restore your sign-in.');
+    } on UnverifiedGoogleAccountException {
+      _showRestoreError(
+        'This Google account is not verified. Verify it with Google, then sign in again.',
+      );
+    } on FirebaseException catch (error) {
+      _showRestoreError(
+        error.message ?? 'Could not load your profile (${error.code}).',
+      );
+    } on FormatException catch (error) {
+      _showRestoreError(error.message);
+    } on StateError catch (error) {
+      _showRestoreError(error.message.toString());
+    }
+  }
+
+  void _showRestoreError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,12 +87,17 @@ class SplashScreen extends StatelessWidget {
                 return SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 480),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 28,
+                            vertical: 20,
+                          ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -40,14 +109,19 @@ class SplashScreen extends StatelessWidget {
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: AppColors.primary.withValues(alpha: 0.6),
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.6,
+                                      ),
                                       blurRadius: 30,
                                       spreadRadius: 2,
                                     ),
                                   ],
                                 ),
                                 child: ClipOval(
-                                  child: Image.asset('assets/images/logo.jpg', fit: BoxFit.cover),
+                                  child: Image.asset(
+                                    'assets/images/logo.jpg',
+                                    fit: BoxFit.cover,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 16),
@@ -79,7 +153,9 @@ class SplashScreen extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(28),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: AppColors.primary.withValues(alpha: 0.4),
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.4,
+                                      ),
                                       blurRadius: 30,
                                     ),
                                   ],
@@ -105,7 +181,9 @@ class SplashScreen extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(16),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: AppColors.primary.withValues(alpha: 0.5),
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.5,
+                                      ),
                                       blurRadius: 20,
                                       offset: const Offset(0, 6),
                                     ),
@@ -120,7 +198,10 @@ class SplashScreen extends StatelessWidget {
                                     ),
                                   ),
                                   onPressed: () {
-                                    Navigator.pushReplacementNamed(context, '/login');
+                                    Navigator.pushReplacementNamed(
+                                      context,
+                                      '/login',
+                                    );
                                   },
                                   child: const Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -134,7 +215,11 @@ class SplashScreen extends StatelessWidget {
                                         ),
                                       ),
                                       SizedBox(width: 8),
-                                      Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+                                      Icon(
+                                        Icons.arrow_forward_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
                                     ],
                                   ),
                                 ),

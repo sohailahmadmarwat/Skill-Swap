@@ -1,0 +1,65 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
+
+class FirebaseStorageService {
+  FirebaseStorageService({FirebaseStorage? storage, FirebaseAuth? auth})
+    : _storage = storage ?? FirebaseStorage.instance,
+      _auth = auth ?? FirebaseAuth.instance;
+
+  static const int maxProfilePhotoBytes = 5 * 1024 * 1024;
+  static bool get supportsCurrentPlatform =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
+  final FirebaseStorage _storage;
+  final FirebaseAuth _auth;
+
+  Future<String> uploadProfilePhoto(String uid, XFile file) async {
+    final user = _auth.currentUser;
+    if (user == null || user.uid != uid || !user.emailVerified) {
+      throw StateError(
+        'A verified account is required to upload a profile photo.',
+      );
+    }
+    if (!supportsCurrentPlatform) {
+      throw UnsupportedError(
+        'Profile photo uploads are supported on Android, iOS, macOS, and web.',
+      );
+    }
+    if (uid.isEmpty) {
+      throw ArgumentError.value(uid, 'uid', 'Must not be empty.');
+    }
+    final size = await file.length();
+    if (size == 0 || size > maxProfilePhotoBytes) {
+      throw FormatException('Choose an image no larger than 5 MiB.');
+    }
+
+    final bytes = await file.readAsBytes();
+    final reference = _storage.ref('profile_photos/$uid/avatar');
+    await reference.putData(
+      bytes,
+      SettableMetadata(contentType: _contentType(file)),
+    );
+    return reference.fullPath;
+  }
+
+  String _contentType(XFile file) {
+    final mimeType = file.mimeType;
+    if (mimeType != null && mimeType.startsWith('image/')) return mimeType;
+
+    final extension = file.name.split('.').last.toLowerCase();
+    return switch (extension) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      'heic' => 'image/heic',
+      'heif' => 'image/heif',
+      _ => 'image/jpeg',
+    };
+  }
+}

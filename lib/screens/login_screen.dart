@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import '../models/student.dart';
 import '../models/user_session.dart';
+import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
 
 // Screen 2: Login & Sign Up Screen (1 of 5 Fully Functional Screens)
@@ -14,6 +19,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  final FirebaseAuthService _authService = FirebaseAuthService();
+
   // Mode flag: true for Login, false for Sign Up
   bool _isLogin = true;
 
@@ -26,9 +33,17 @@ class _LoginScreenState extends State<LoginScreen> {
   // State variables changed with setState
   bool _obscurePassword = true;
   bool _rememberMe = true;
+  bool _isSubmitting = false;
   String? _emailError;
   String? _passwordError;
   String? _nameError;
+
+  @override
+  void initState() {
+    super.initState();
+    _isSubmitting = true;
+    _restoreAuthenticatedSession();
+  }
 
   @override
   void dispose() {
@@ -41,13 +56,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // Dart Records: Function returning a Record (bool isValid, String errorMessage)
   (bool, String) _validateEmail(String email) {
-    if (email.trim().isEmpty) return (false, 'Email or username is required');
-    if (_isLogin) {
-      if (email.length < 3) return (false, 'Must be at least 3 characters');
-    } else {
-      if (!email.contains('@') || !email.contains('.')) {
-        return (false, 'Enter a valid student email');
-      }
+    if (email.trim().isEmpty) return (false, 'Email is required');
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim())) {
+      return (false, 'Enter a valid email address');
     }
     return (true, '');
   }
@@ -63,10 +74,168 @@ class _LoginScreenState extends State<LoginScreen> {
     return (true, '');
   }
 
+  Future<void> _restoreAuthenticatedSession() async {
+    try {
+      final profile = await _authService.restoreCurrentUser();
+      if (profile == null) {
+        final user = _authService.currentUser;
+        if (user != null && !user.emailVerified && mounted) {
+          Navigator.pushReplacementNamed(context, '/verify-email');
+        }
+        return;
+      }
+      _activateProfile(profile);
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, '/home');
+    } on FirebaseAuthException catch (error) {
+      _showError(_authErrorMessage(error));
+    } on UnverifiedGoogleAccountException {
+      _showError(
+        'This Google account is not verified. Verify it with Google, then sign in again.',
+      );
+    } on FirebaseException catch (error) {
+      _showError(_profileErrorMessage(error, action: 'loading'));
+    } on FormatException catch (error) {
+      _showError(error.message);
+    } on StateError catch (error) {
+      _showError(error.message);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final profile = await _authService.signInWithGoogle();
+      _activateProfile(profile);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.cardBg,
+          content: Text(
+            'Welcome back, ${UserSession.currentUser.name}!',
+            style: const TextStyle(color: AppColors.accentCyan),
+          ),
+        ),
+      );
+      Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
+    } on UnverifiedGoogleAccountException {
+      _showError(
+        'This Google account is not verified. Verify it with Google, then sign in again.',
+      );
+    } on GoogleSignInException catch (error) {
+      if (error.code != GoogleSignInExceptionCode.canceled &&
+          error.code != GoogleSignInExceptionCode.interrupted) {
+        _showError(
+          _messageWithCode(
+            'Google Sign-In failed',
+            error.description,
+            error.code.name,
+          ),
+        );
+      }
+    } on FirebaseAuthException catch (error) {
+      _showError(_authErrorMessage(error));
+    } on FirebaseException catch (error) {
+      _showError(_profileErrorMessage(error, action: 'loading'));
+    } on FormatException catch (error) {
+      _showError(error.message);
+    } on StateError catch (error) {
+      _showError(error.message.toString());
+    } on UnsupportedError catch (error) {
+      _showError(error.message ?? 'Google Sign-In is not supported here.');
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _sendPasswordReset() async {
+    if (_isSubmitting) return;
+    final (emailOk, emailMessage) = _validateEmail(_emailController.text);
+    setState(() => _emailError = emailOk ? null : emailMessage);
+    if (!emailOk) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await _authService.sendPasswordResetEmail(_emailController.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password reset email sent. Check your inbox.'),
+        ),
+      );
+    } on FirebaseAuthException catch (error) {
+      _showError(_authErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  void _activateProfile(Student profile) {
+    final uid = profile.id;
+    if (uid == null) {
+      throw StateError('The loaded profile has no user ID.');
+    }
+    UserSession.setAuthenticatedUser(uid: uid, profile: profile);
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _authErrorMessage(FirebaseAuthException error) {
+    return switch (error.code) {
+      'email-already-in-use' => 'An account already exists for this email.',
+      'invalid-email' => 'Enter a valid email address.',
+      'operation-not-allowed' =>
+        'Email/password sign-up is disabled. Enable the Email/Password provider in Firebase Authentication.',
+      'invalid-credential' ||
+      'user-not-found' ||
+      'wrong-password' => 'The email or password is incorrect.',
+      'weak-password' => 'Choose a stronger password.',
+      'network-request-failed' =>
+        'Check your internet connection and try again.',
+      _ => _messageWithCode('Authentication failed', error.message, error.code),
+    };
+  }
+
+  String _profileErrorMessage(
+    FirebaseException error, {
+    required String action,
+  }) {
+    return switch (error.code) {
+      'permission-denied' =>
+        'Firebase Authentication succeeded, but Firestore denied $action your profile. Check the rules for publicProfiles/{uid} and users/{uid}. (permission-denied)',
+      'unavailable' =>
+        'Could not reach Cloud Firestore while $action your profile. Check your connection. (unavailable)',
+      _ => _messageWithCode(
+        'Could not $action your Firestore profile',
+        error.message,
+        error.code,
+      ),
+    };
+  }
+
+  String _messageWithCode(String fallback, String? message, String code) {
+    final detail = message?.trim();
+    if (detail == null || detail.isEmpty || detail.toLowerCase() == 'error') {
+      return '$fallback ($code).';
+    }
+    return '$fallback ($code): $detail';
+  }
+
   // Handle form submission (Login or Sign Up)
-  void _submit() {
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
     final (emailOk, emailMsg) = _validateEmail(_emailController.text);
-    final (passwordOk, passwordMsg) = _validatePassword(_passwordController.text);
+    final (passwordOk, passwordMsg) = _validatePassword(
+      _passwordController.text,
+    );
     final (nameOk, nameMsg) = !_isLogin
         ? _validateName(_nameController.text)
         : (true, '');
@@ -78,26 +247,79 @@ class _LoginScreenState extends State<LoginScreen> {
       _nameError = nameOk ? null : nameMsg;
     });
 
-    if (emailOk && passwordOk && nameOk) {
-      // Set the global authenticated user session dynamically
-      UserSession.login(
-        nameOrEmail: _isLogin ? _emailController.text : _nameController.text,
-        department: _deptController.text,
-      );
+    if (!emailOk || !passwordOk || !nameOk) return;
 
-      // Navigation: Proceed to Home Screen upon successful validation
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.cardBg,
-          content: Text(
-            _isLogin
-                ? 'Welcome back, ${UserSession.currentUser.name}!'
-                : 'Account created for ${UserSession.currentUser.name}!',
-            style: const TextStyle(color: AppColors.accentCyan),
+    setState(() => _isSubmitting = true);
+    try {
+      if (_isLogin) {
+        final profile = await _authService.signIn(
+          email: _emailController.text,
+          password: _passwordController.text,
+          rememberMe: _rememberMe,
+        );
+        if (profile == null) {
+          if (!mounted) return;
+          Navigator.pushReplacementNamed(context, '/verify-email');
+          return;
+        }
+        _activateProfile(profile);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.cardBg,
+            content: Text(
+              'Welcome back, ${UserSession.currentUser.name}!',
+              style: const TextStyle(color: AppColors.accentCyan),
+            ),
           ),
-        ),
-      );
-      Navigator.pushReplacementNamed(context, '/home');
+        );
+        Navigator.pushReplacementNamed(context, '/home');
+      } else {
+        await _authService.signUp(
+          name: _nameController.text,
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(
+          context,
+          '/verify-email',
+          arguments: {'department': _deptController.text.trim()},
+        );
+      }
+    } on FirebaseAuthException catch (error) {
+      final user = _authService.currentUser;
+      if (user != null && !user.emailVerified && mounted) {
+        Navigator.pushReplacementNamed(
+          context,
+          '/verify-email',
+          arguments: {
+            'department': _deptController.text.trim(),
+            'initialMessage': error.code == 'too-many-requests'
+                ? 'Too many requests. Please wait a little while before trying again.'
+                : 'We could not send the verification email. You can try again below.',
+          },
+        );
+      } else {
+        _showError(_authErrorMessage(error));
+      }
+    } on FirebaseException catch (error) {
+      _showError(_profileErrorMessage(error, action: 'saving'));
+    } on FormatException catch (error) {
+      _showError(error.message);
+    } on StateError catch (error) {
+      final user = _authService.currentUser;
+      if (user != null && !user.emailVerified && mounted) {
+        Navigator.pushReplacementNamed(
+          context,
+          '/verify-email',
+          arguments: {'department': _deptController.text.trim()},
+        );
+      } else {
+        _showError(error.message);
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
@@ -195,7 +417,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                     child: ClipOval(
-                      child: Image.asset('assets/images/logo.jpg', fit: BoxFit.cover),
+                      child: Image.asset(
+                        'assets/images/logo.jpg',
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ],
@@ -222,14 +447,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           decoration: BoxDecoration(
-                            gradient: _isLogin ? AppColors.primaryGradient : null,
+                            gradient: _isLogin
+                                ? AppColors.primaryGradient
+                                : null,
                             borderRadius: BorderRadius.circular(11),
                           ),
                           child: Center(
                             child: Text(
                               'Login',
                               style: TextStyle(
-                                color: _isLogin ? Colors.white : AppColors.textSecondary,
+                                color: _isLogin
+                                    ? Colors.white
+                                    : AppColors.textSecondary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
@@ -248,14 +477,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           decoration: BoxDecoration(
-                            gradient: !_isLogin ? AppColors.primaryGradient : null,
+                            gradient: !_isLogin
+                                ? AppColors.primaryGradient
+                                : null,
                             borderRadius: BorderRadius.circular(11),
                           ),
                           child: Center(
                             child: Text(
                               'Sign Up',
                               style: TextStyle(
-                                color: !_isLogin ? Colors.white : AppColors.textSecondary,
+                                color: !_isLogin
+                                    ? Colors.white
+                                    : AppColors.textSecondary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
                               ),
@@ -298,10 +531,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 keyboardType: TextInputType.emailAddress,
                 style: const TextStyle(color: Colors.white),
                 decoration: _inputDecoration(
-                  hintText: _isLogin ? 'Email or Username' : 'Student Email',
+                  hintText: _isLogin ? 'Email' : 'Student Email',
                   prefixIcon: Icons.email_outlined,
                   suffixIcon: _isLogin
-                      ? const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.textMuted, size: 14)
+                      ? const Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          color: AppColors.textMuted,
+                          size: 14,
+                        )
                       : null,
                   errorText: _emailError,
                 ),
@@ -324,7 +561,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       });
                     },
                     child: Icon(
-                      _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                      _obscurePassword
+                          ? Icons.visibility_off
+                          : Icons.visibility,
                       color: AppColors.textMuted,
                       size: 20,
                     ),
@@ -334,7 +573,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 14),
 
               // Remember Me & Forgot Password Row
-              if (_isLogin)
+              if (_isLogin && kIsWeb)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -347,7 +586,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             value: _rememberMe,
                             activeColor: AppColors.primary,
                             checkColor: Colors.white,
-                            side: const BorderSide(color: AppColors.cardBorder, width: 1.5),
+                            side: const BorderSide(
+                              color: AppColors.cardBorder,
+                              width: 1.5,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(5),
                             ),
@@ -369,13 +611,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                     GestureDetector(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Password reset instructions sent to email'),
-                          ),
-                        );
-                      },
+                      onTap: _sendPasswordReset,
                       child: const Text(
                         'Forgot Password?',
                         style: TextStyle(
@@ -412,15 +648,24 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  onPressed: _submit,
-                  child: Text(
-                    _isLogin ? 'Log In' : 'Create Account',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
+                  onPressed: _isSubmitting ? null : _submit,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          _isLogin ? 'Log In' : 'Create Account',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -452,9 +697,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       label: 'Google',
                       icon: Icons.g_mobiledata_rounded,
                       iconColor: Colors.redAccent,
-                      onTap: () {
-                        Navigator.pushReplacementNamed(context, '/home');
-                      },
+                      onTap: _authService.supportsGoogleSignIn
+                          ? _signInWithGoogle
+                          : null,
+                      disabledMessage:
+                          'Google Sign-In is not supported on this platform.',
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -463,9 +710,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       label: 'Facebook',
                       icon: Icons.facebook,
                       iconColor: const Color(0xFF1877F2),
-                      onTap: () {
-                        Navigator.pushReplacementNamed(context, '/home');
-                      },
+                      onTap: null,
+                      disabledMessage:
+                          'Facebook Sign-In is not configured yet.',
                     ),
                   ),
                 ],
@@ -482,8 +729,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   },
                   child: RichText(
                     text: TextSpan(
-                      text: _isLogin ? "Don't have an account? " : "Already have an account? ",
-                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      text: _isLogin
+                          ? "Don't have an account? "
+                          : "Already have an account? ",
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
                       children: [
                         TextSpan(
                           text: _isLogin ? 'Sign Up' : 'Log In',
@@ -510,9 +762,10 @@ class _LoginScreenState extends State<LoginScreen> {
     required String label,
     required IconData icon,
     required Color iconColor,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
+    String? disabledMessage,
   }) {
-    return Container(
+    final button = Container(
       height: 48,
       decoration: BoxDecoration(
         color: const Color(0x80161536),
@@ -542,5 +795,11 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
+    final disabledButton = onTap == null
+        ? Opacity(opacity: 0.55, child: button)
+        : button;
+    return disabledMessage == null
+        ? disabledButton
+        : Tooltip(message: disabledMessage, child: disabledButton);
   }
 }

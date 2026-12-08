@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function verifiedStudent() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    match /profile_photos/{uid}/avatar {
+      allow read: if verifiedStudent();
+      allow create, update: if verifiedStudent()
+        && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if verifiedStudent()
+        && request.auth.uid == uid;
+    }
+  }
+}

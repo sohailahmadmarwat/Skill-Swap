@@ -1,275 +1,1088 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import '../theme/colors.dart';
 
-// Screen 9: Scheduling Screen ("Schedule Session")
-// Demonstrates: StatefulWidget, setState, GridView/Custom Calendar Grid,
-// Row, Column, Container, Buttons, Icons, and Navigation.
+import '../models/scheduled_session.dart';
+import '../models/student.dart';
+import '../models/swap_request.dart';
+import '../models/user_session.dart';
+import '../services/cloud_firestore_services.dart';
+import '../theme/colors.dart';
+import '../utils/local_time_resolution.dart';
+import '../widgets/user_avatar.dart';
+
 class ScheduleScreen extends StatefulWidget {
-  const ScheduleScreen({super.key});
+  const ScheduleScreen({super.key, this.requestId, this.firestoreService});
+
+  final String? requestId;
+  final CloudFirestoreService? firestoreService;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  int _selectedDay = 26; // Default active day matching mockup
-  String _selectedTime = '5:00 PM'; // Default active time matching mockup
+  late final CloudFirestoreService _service =
+      widget.firestoreService ?? CloudFirestoreService();
+  final Map<String, Future<Student?>> _profileFutures = {};
+  Stream<List<ScheduledSession>>? _sessionsStream;
+  Future<SwapRequest>? _requestFuture;
+  Object? _streamCreationError;
 
-  final List<String> _timeSlots = [
-    '4:00 PM',
-    '5:00 PM',
-    '6:00 PM',
-    '7:00 PM',
-    '8:00 PM',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _watchSessions();
+    final requestId = widget.requestId;
+    if (requestId != null) {
+      _requestFuture = _service.getAcceptedSwapRequestForScheduling(requestId);
+    }
+  }
 
-  final List<String> _weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  void _watchSessions() {
+    try {
+      _sessionsStream = _service.watchScheduledSessions();
+      _streamCreationError = null;
+    } catch (error) {
+      _sessionsStream = null;
+      _streamCreationError = error;
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _watchSessions();
+      if (widget.requestId != null) {
+        _requestFuture = _service.getAcceptedSwapRequestForScheduling(
+          widget.requestId!,
+        );
+      }
+    });
+  }
+
+  Future<Student?> _profileFor(String uid) =>
+      _profileFutures.putIfAbsent(uid, () => _service.getPublicProfile(uid));
+
+  Future<void> _openProposalForm({
+    required String requestId,
+    String? rescheduledFromSessionId,
+  }) async {
+    try {
+      final request = await _service.getAcceptedSwapRequestForScheduling(
+        requestId,
+      );
+      if (!mounted) return;
+      final submitted = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.surface,
+        builder: (context) => _SessionProposalSheet(
+          service: _service,
+          request: request,
+          rescheduledFromSessionId: rescheduledFromSessionId,
+        ),
+      );
+      if (submitted == true && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Session proposal sent.')));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_actionError(error))));
+    }
+  }
+
+  String _actionError(Object error) {
+    if (error is FirebaseException) {
+      return error.code == 'permission-denied' ||
+              error.code == 'unauthenticated'
+          ? 'Only participants in an accepted request can manage this session.'
+          : 'Could not update the session (${error.code}). Check your connection.';
+    }
+    if (error is StateError || error is ArgumentError) return error.toString();
+    return 'Could not update the session. Please retry.';
+  }
+
+  Future<void> _showSessionDetails(ScheduledSession session) async {
+    final uid = _service.currentUserUid;
+    if (uid == null || !session.participantUids.contains(uid)) return;
+    final otherUid = session.participantUids.firstWhere(
+      (value) => value != uid,
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      builder: (context) => _SessionDetailsSheet(
+        session: session,
+        currentUid: uid,
+        otherProfile: _profileFor(otherUid),
+        onAction: (action) => _changeSessionStatus(session, action),
+        onReschedule: () {
+          Navigator.pop(context);
+          _openProposalForm(
+            requestId: session.requestId,
+            rescheduledFromSessionId: session.id,
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _changeSessionStatus(
+    ScheduledSession session,
+    _SessionAction action,
+  ) async {
+    switch (action) {
+      case _SessionAction.accept:
+        await _service.acceptScheduledSession(session.id);
+      case _SessionAction.decline:
+        await _service.declineScheduledSession(session.id);
+      case _SessionAction.cancel:
+        await _service.cancelScheduledSession(session.id);
+    }
+  }
+
+  Widget _state({
+    required IconData icon,
+    required String message,
+    VoidCallback? onRetry,
+  }) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: AppColors.textMuted, size: 40),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final requestId = widget.requestId;
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Schedule Session',
+        title: Text(requestId == null ? 'My Sessions' : 'Schedule Sessions'),
+      ),
+      body: _streamCreationError != null
+          ? _state(
+              icon: Icons.error_outline,
+              message: 'Could not load sessions. Check your connection.',
+              onRetry: _retry,
+            )
+          : requestId == null
+          ? _buildSessionList()
+          : FutureBuilder<SwapRequest>(
+              future: _requestFuture,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return _state(
+                    icon: Icons.lock_outline,
+                    message:
+                        'Scheduling is available only to participants in an accepted swap request.',
+                    onRetry: _retry,
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.accentCyan,
+                    ),
+                  );
+                }
+                return _buildSessionList(request: snapshot.data);
+              },
+            ),
+    );
+  }
+
+  Widget _buildSessionList({SwapRequest? request}) {
+    final stream = _sessionsStream;
+    if (stream == null) {
+      return _state(
+        icon: Icons.error_outline,
+        message: 'Could not start the session stream.',
+        onRetry: _retry,
+      );
+    }
+
+    return StreamBuilder<List<ScheduledSession>>(
+      stream: stream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _state(
+            icon: Icons.error_outline,
+            message: 'Could not load sessions. Check your connection.',
+            onRetry: _retry,
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.accentCyan),
+          );
+        }
+
+        final sessions = (snapshot.data ?? const <ScheduledSession>[])
+            .where(
+              (session) => request == null || session.requestId == request.id,
+            )
+            .toList(growable: false);
+        if (request == null && sessions.isEmpty) {
+          return _state(
+            icon: Icons.event_available_outlined,
+            message:
+                'No sessions yet. Open an accepted request to propose a learning session.',
+          );
+        }
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          children: [
+            if (request != null) ...[
+              _requestHeader(request),
+              const SizedBox(height: 14),
+            ],
+            if (sessions.isEmpty)
+              _state(
+                icon: Icons.event_available_outlined,
+                message: 'No sessions have been proposed for this swap yet.',
+              )
+            else
+              ..._sessionSections(sessions),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _sessionSections(List<ScheduledSession> sessions) {
+    final now = DateTime.now().toUtc();
+    final upcoming = sessions
+        .where(
+          (session) =>
+              session.startsAt.isAfter(now) &&
+              (session.status == ScheduledSessionStatus.pending ||
+                  session.status == ScheduledSessionStatus.accepted),
+        )
+        .toList();
+    final upcomingIds = upcoming.map((session) => session.id).toSet();
+    final history =
+        sessions.where((session) => !upcomingIds.contains(session.id)).toList()
+          ..sort((first, second) => second.startsAt.compareTo(first.startsAt));
+
+    return [
+      if (upcoming.isNotEmpty) ...[
+        _sectionTitle('Upcoming'),
+        for (final session in upcoming)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _sessionCard(session),
+          ),
+      ],
+      if (history.isNotEmpty) ...[
+        _sectionTitle('Session history'),
+        for (final session in history)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _sessionCard(session),
+          ),
+      ],
+    ];
+  }
+
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+    child: Text(
+      title,
+      style: const TextStyle(
+        color: AppColors.textSecondary,
+        fontSize: 13,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+  );
+
+  Widget _requestHeader(SwapRequest request) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: AppColors.glassBoxDecoration(radius: 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Accepted skill swap',
           style: TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          '${request.offeredSkill}  ↔  ${request.requestedSkill}',
+          style: const TextStyle(
             color: Colors.white,
-            fontSize: 18,
+            fontSize: 16,
             fontWeight: FontWeight.bold,
           ),
         ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Calendar Box Container matching Screen 9
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: AppColors.glassBoxDecoration(radius: 20),
-              child: Column(
-                children: [
-                  // Month Header with Prev & Next Arrows
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            key: const ValueKey('proposeSessionButton'),
+            onPressed: () => _openProposalForm(requestId: request.id),
+            icon: const Icon(Icons.add_alarm_outlined),
+            label: const Text('Propose a session'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _sessionCard(ScheduledSession session) {
+    final uid = _service.currentUserUid;
+    final otherUid = uid == null
+        ? null
+        : session.participantUids.firstWhere(
+            (participantUid) => participantUid != uid,
+          );
+    final profileFuture = otherUid == null ? null : _profileFor(otherUid);
+
+    return FutureBuilder<Student?>(
+      future: profileFuture,
+      builder: (context, snapshot) {
+        final name = snapshot.data?.name ?? 'Swap participant';
+        final localStart = session.startsAt.toLocal();
+        return InkWell(
+          key: ValueKey('session-${session.id}'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _showSessionDetails(session),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: AppColors.glassBoxDecoration(radius: 18),
+            child: Row(
+              children: [
+                UserAvatar(
+                  name: name,
+                  image: snapshot.data?.image,
+                  radius: 22,
+                  showGlow: false,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.chevron_left, color: Colors.white),
-                        onPressed: () {},
-                      ),
-                      const Text(
-                        'April 2025',
-                        style: TextStyle(
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.chevron_right, color: Colors.white),
-                        onPressed: () {},
+                      const SizedBox(height: 5),
+                      Text(
+                        '${_dateLabel(localStart)} · ${_timeLabel(localStart)}',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        '${session.durationMinutes} min · ${_timeZoneLabel(localStart)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 11,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-
-                  // Weekday Header Row: Sun, Mon, Tue...
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: _weekdays.map((day) {
-                      return SizedBox(
-                        width: 36,
-                        child: Text(
-                          day,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 30 Days Grid for April 2025
-                  // April 2025 starts on Tuesday (offset = 2)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 10,
-                    children: [
-                      // Leading offset spaces (Sun, Mon)
-                      for (int i = 0; i < 2; i++)
-                        const SizedBox(width: 36, height: 36),
-                      // Days 1 through 30
-                      for (int day = 1; day <= 30; day++)
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _selectedDay = day;
-                            });
-                          },
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: _selectedDay == day
-                                  ? AppColors.primaryGradient
-                                  : null,
-                              border: Border.all(
-                                color: _selectedDay == day
-                                    ? AppColors.accentCyan
-                                    : Colors.transparent,
-                                width: 1.5,
-                              ),
-                              boxShadow: _selectedDay == day
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.primary.withValues(alpha: 0.5),
-                                        blurRadius: 10,
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Center(
-                              child: Text(
-                                '$day',
-                                style: TextStyle(
-                                  color: _selectedDay == day
-                                      ? Colors.white
-                                      : AppColors.textSecondary,
-                                  fontWeight: _selectedDay == day
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 28),
-
-            // "Select Time" Title
-            const Text(
-              'Select Time',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Time Slots Row matching Screen 9: 4:00 PM, 5:00 PM, 6:00 PM, 7:00 PM, 8:00 PM
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: _timeSlots.map((time) {
-                  final isSelected = _selectedTime == time;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedTime = time;
-                      });
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 10),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        gradient: isSelected ? AppColors.primaryGradient : null,
-                        color: isSelected ? null : const Color(0x80161536),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? AppColors.accentCyan : AppColors.cardBorder,
-                        ),
-                        boxShadow: isSelected
-                            ? [
-                                BoxShadow(
-                                  color: AppColors.primary.withValues(alpha: 0.4),
-                                  blurRadius: 10,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Text(
-                        time,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : AppColors.textSecondary,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-            const SizedBox(height: 40),
-
-            // Confirm Gradient Button
-            Container(
-              width: double.infinity,
-              height: 52,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
                 ),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: AppColors.cardBg,
-                      content: Text(
-                        'Session Confirmed for April $_selectedDay, 2025 at $_selectedTime!',
-                        style: const TextStyle(color: AppColors.accentCyan),
-                      ),
-                    ),
-                  );
-                  Navigator.pop(context);
-                },
-                child: const Text(
-                  'Confirm',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
+                const SizedBox(width: 8),
+                _statusChip(session.status),
+              ],
             ),
-            const SizedBox(height: 20),
-          ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _statusChip(ScheduledSessionStatus status) {
+    final color = switch (status) {
+      ScheduledSessionStatus.pending => AppColors.accentGold,
+      ScheduledSessionStatus.accepted => AppColors.accentCyan,
+      ScheduledSessionStatus.declined => AppColors.accentPink,
+      ScheduledSessionStatus.cancelled => AppColors.textMuted,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        _statusLabel(status),
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
         ),
       ),
     );
   }
+}
+
+enum _SessionAction { accept, decline, cancel }
+
+class _SessionDetailsSheet extends StatefulWidget {
+  const _SessionDetailsSheet({
+    required this.session,
+    required this.currentUid,
+    required this.otherProfile,
+    required this.onAction,
+    required this.onReschedule,
+  });
+
+  final ScheduledSession session;
+  final String currentUid;
+  final Future<void> Function(_SessionAction action) onAction;
+  final Future<Student?> otherProfile;
+  final VoidCallback onReschedule;
+
+  @override
+  State<_SessionDetailsSheet> createState() => _SessionDetailsSheetState();
+}
+
+class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
+  bool _processing = false;
+  String? _error;
+
+  Future<void> _runAction(_SessionAction action) async {
+    if (_processing) return;
+    setState(() {
+      _processing = true;
+      _error = null;
+    });
+    try {
+      await widget.onAction(action);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _processing = false;
+          _error = error is FirebaseException
+              ? 'Could not update this session (${error.code}).'
+              : error.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final localStart = session.startsAt.toLocal();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: FutureBuilder<Student?>(
+          future: widget.otherProfile,
+          builder: (context, snapshot) {
+            final otherName = snapshot.data?.name ?? 'Swap participant';
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _statusLabel(session.status),
+                        style: const TextStyle(
+                          color: AppColors.accentCyan,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _detailLine('Date', _dateLabel(localStart)),
+                _detailLine(
+                  'Start time',
+                  '${_timeLabel(localStart)} · ${_timeZoneLabel(localStart)}',
+                ),
+                _detailLine('Duration', '${session.durationMinutes} minutes'),
+                _detailLine(
+                  'Participants',
+                  '${UserSession.currentUser.name} and $otherName',
+                ),
+                if (session.notes?.isNotEmpty == true)
+                  _detailLine('Notes', session.notes!),
+                const SizedBox(height: 12),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(color: AppColors.accentPink),
+                    ),
+                  ),
+                _actions(session),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _detailLine(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 100,
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _actions(ScheduledSession session) {
+    final isParticipant = session.participantUids.contains(widget.currentUid);
+    final canAccept =
+        session.status == ScheduledSessionStatus.pending &&
+        widget.currentUid != session.proposedByUid &&
+        isParticipant;
+    final canDecline =
+        session.status == ScheduledSessionStatus.pending && isParticipant;
+    final canManageAccepted =
+        session.status == ScheduledSessionStatus.accepted &&
+        isParticipant &&
+        session.startsAt.isAfter(DateTime.now().toUtc());
+
+    if (!canAccept && !canDecline && !canManageAccepted) {
+      return const SizedBox.shrink();
+    }
+
+    if (_processing) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.accentCyan),
+      );
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (canManageAccepted)
+          OutlinedButton(
+            key: const ValueKey('rescheduleSessionButton'),
+            onPressed: widget.onReschedule,
+            child: const Text('Reschedule'),
+          ),
+        if (canDecline || canManageAccepted)
+          TextButton(
+            key: ValueKey(
+              canManageAccepted
+                  ? 'cancelSessionButton'
+                  : 'declineSessionButton',
+            ),
+            onPressed: () => _runAction(
+              canManageAccepted
+                  ? _SessionAction.cancel
+                  : _SessionAction.decline,
+            ),
+            style: TextButton.styleFrom(foregroundColor: AppColors.accentPink),
+            child: Text(canManageAccepted ? 'Cancel session' : 'Decline'),
+          ),
+        if (canAccept)
+          ElevatedButton(
+            key: const ValueKey('acceptSessionButton'),
+            onPressed: () => _runAction(_SessionAction.accept),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Accept'),
+          ),
+      ],
+    );
+  }
+}
+
+class _SessionProposalSheet extends StatefulWidget {
+  const _SessionProposalSheet({
+    required this.service,
+    required this.request,
+    this.rescheduledFromSessionId,
+  });
+
+  final CloudFirestoreService service;
+  final SwapRequest request;
+  final String? rescheduledFromSessionId;
+
+  @override
+  State<_SessionProposalSheet> createState() => _SessionProposalSheetState();
+}
+
+class _SessionProposalSheetState extends State<_SessionProposalSheet> {
+  final TextEditingController _notesController = TextEditingController();
+  late DateTime _selectedDate;
+  TimeOfDay _selectedTime = const TimeOfDay(hour: 17, minute: 0);
+  int _durationMinutes = 60;
+  int? _selectedOccurrenceIndex;
+  String? _operationId;
+  ({
+    DateTime startsAt,
+    int durationMinutes,
+    String notes,
+    String? rescheduledFromSessionId,
+  })?
+  _operationPayload;
+  bool _submitting = false;
+  String? _error;
+
+  static const _durationOptions = [15, 30, 45, 60, 90, 120, 180, 240];
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _selectedDate = DateTime(now.year, now.month, now.day + 1);
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  ThemeData _pickerTheme(BuildContext context) => Theme.of(context).copyWith(
+    colorScheme: const ColorScheme.dark(
+      primary: AppColors.primary,
+      onPrimary: Colors.white,
+      surface: AppColors.surface,
+      onSurface: Colors.white,
+    ),
+  );
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final latestDate = today.add(const Duration(days: 365));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
+      firstDate: today,
+      lastDate: latestDate,
+      builder: (context, child) =>
+          Theme(data: _pickerTheme(context), child: child!),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDate = DateTime(picked.year, picked.month, picked.day);
+        _selectedOccurrenceIndex = null;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime,
+      builder: (context, child) =>
+          Theme(data: _pickerTheme(context), child: child!),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedTime = picked;
+        _selectedOccurrenceIndex = null;
+        _error = null;
+      });
+    }
+  }
+
+  LocalTimeResolution get _localTimeResolution => resolveLocalTime(
+    year: _selectedDate.year,
+    month: _selectedDate.month,
+    day: _selectedDate.day,
+    hour: _selectedTime.hour,
+    minute: _selectedTime.minute,
+  );
+
+  DateTime? get _selectedLocalStart {
+    final candidates = _localTimeResolution.utcInstants;
+    if (candidates.isEmpty) return null;
+    if (candidates.length == 1) return candidates.single;
+    final selectedIndex = _selectedOccurrenceIndex;
+    if (selectedIndex == null ||
+        selectedIndex < 0 ||
+        selectedIndex >= candidates.length) {
+      return null;
+    }
+    return candidates[selectedIndex];
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    final resolution = _localTimeResolution;
+    if (resolution.isNonexistent) {
+      setState(() {
+        _error = 'That local time does not exist because of a clock change.';
+      });
+      return;
+    }
+    if (resolution.isAmbiguous && _selectedOccurrenceIndex == null) {
+      setState(() {
+        _error = 'Choose which occurrence of this local time you mean.';
+      });
+      return;
+    }
+    final startsAtUtc = _selectedLocalStart;
+    if (startsAtUtc == null) {
+      setState(() {
+        _error = 'Choose a valid local date and time.';
+      });
+      return;
+    }
+    if (!startsAtUtc.isAfter(DateTime.now().toUtc())) {
+      setState(() {
+        _error = 'Choose a future date and time.';
+      });
+      return;
+    }
+
+    final payload = (
+      startsAt: startsAtUtc,
+      durationMinutes: _durationMinutes,
+      notes: _notesController.text.trim(),
+      rescheduledFromSessionId: widget.rescheduledFromSessionId,
+    );
+    if (_operationId == null || _operationPayload != payload) {
+      _operationId = widget.service.newScheduledSessionOperationId();
+      _operationPayload = payload;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.service.proposeScheduledSession(
+        requestId: widget.request.id,
+        operationId: _operationId!,
+        startsAt: startsAtUtc,
+        durationMinutes: _durationMinutes,
+        notes: _notesController.text,
+        rescheduledFromSessionId: widget.rescheduledFromSessionId,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is FirebaseException
+              ? 'Could not send this proposal (${error.code}). Check your connection.'
+              : error.toString();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  String _dateLabel(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/'
+      '${value.month.toString().padLeft(2, '0')}/${value.year}';
+
+  @override
+  Widget build(BuildContext context) {
+    final resolution = _localTimeResolution;
+    final selectedLocalStart = _selectedLocalStart;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                key: const ValueKey('sessionProposalTitle'),
+                widget.rescheduledFromSessionId == null
+                    ? 'Propose a session'
+                    : 'Propose a new time',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${widget.request.offeredSkill} ↔ ${widget.request.requestedSkill}',
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('chooseSessionDateButton'),
+                      onPressed: _submitting ? null : _pickDate,
+                      icon: const Icon(Icons.calendar_today_outlined),
+                      label: Text(_dateLabel(_selectedDate)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('chooseSessionTimeButton'),
+                      onPressed: _submitting ? null : _pickTime,
+                      icon: const Icon(Icons.access_time),
+                      label: Text(_selectedTime.format(context)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (resolution.isNonexistent)
+                const Text(
+                  'This local time does not exist because the clock moves forward.',
+                  style: TextStyle(color: AppColors.accentPink, fontSize: 11),
+                )
+              else if (resolution.isAmbiguous) ...[
+                const Text(
+                  'This local time occurs twice. Choose the intended occurrence.',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  key: const ValueKey('sessionTimeOccurrenceDropdown'),
+                  initialValue: _selectedOccurrenceIndex,
+                  decoration: const InputDecoration(
+                    labelText: 'Time occurrence',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (
+                      var index = 0;
+                      index < resolution.utcInstants.length;
+                      index++
+                    )
+                      DropdownMenuItem(
+                        value: index,
+                        child: Text(
+                          'Occurrence ${index + 1} · '
+                          '${_timeZoneLabel(resolution.utcInstants[index].toLocal())}',
+                        ),
+                      ),
+                  ],
+                  onChanged: _submitting
+                      ? null
+                      : (value) {
+                          setState(() {
+                            _selectedOccurrenceIndex = value;
+                            _error = null;
+                          });
+                        },
+                ),
+              ] else
+                Text(
+                  'Your device time '
+                  '(${_timeZoneLabel(selectedLocalStart!.toLocal())}); '
+                  'stored as UTC.',
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              if (resolution.isAmbiguous && selectedLocalStart != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Selected: ${_timeZoneLabel(selectedLocalStart.toLocal())}; '
+                    'stored as UTC.',
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<int>(
+                key: const ValueKey('sessionDurationDropdown'),
+                initialValue: _durationMinutes,
+                decoration: const InputDecoration(
+                  labelText: 'Duration',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final minutes in _durationOptions)
+                    DropdownMenuItem(
+                      value: minutes,
+                      child: Text('$minutes minutes'),
+                    ),
+                ],
+                onChanged: _submitting
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => _durationMinutes = value);
+                        }
+                      },
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('sessionNotesInput'),
+                controller: _notesController,
+                maxLength: ScheduledSession.maxNotesLength,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Notes (optional)',
+                  hintText: 'What would you like to cover?',
+                  border: OutlineInputBorder(),
+                ),
+                enabled: !_submitting,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: AppColors.accentPink),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  key: const ValueKey('submitSessionProposalButton'),
+                  onPressed: _submitting ? null : _submit,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_outlined),
+                  label: Text(_submitting ? 'Sending...' : 'Send proposal'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _statusLabel(ScheduledSessionStatus status) =>
+    '${status.name[0].toUpperCase()}${status.name.substring(1)}';
+
+String _dateLabel(DateTime value) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final local = value.toLocal();
+  return '${weekdays[local.weekday - 1]}, ${months[local.month - 1]} '
+      '${local.day}, ${local.year}';
+}
+
+String _timeLabel(DateTime value) {
+  final local = value.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$hour:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
+}
+
+String _timeZoneLabel(DateTime value) {
+  final offset = value.timeZoneOffset;
+  final sign = offset.isNegative ? '-' : '+';
+  final absolute = offset.abs();
+  final hours = absolute.inHours.toString().padLeft(2, '0');
+  final minutes = (absolute.inMinutes % 60).toString().padLeft(2, '0');
+  return '${value.timeZoneName} (UTC$sign$hours:$minutes)';
 }

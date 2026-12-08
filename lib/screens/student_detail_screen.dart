@@ -4,10 +4,7 @@ import '../models/user_session.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
 
-// Screen 5: User Profile / Student Detail Screen (4 of 5 Fully Functional Screens)
-// Demonstrates: StatefulWidget, setState, ModalRoute settings arguments,
-// showDatePicker, Record destructuring, Row, Column, Container, UserAvatar fallback,
-// Buttons, Icons, and Navigation.
+// Screen 5: User Profile / Student Detail Screen.
 class StudentDetailScreen extends StatefulWidget {
   final bool isMyProfile;
 
@@ -18,91 +15,26 @@ class StudentDetailScreen extends StatefulWidget {
 }
 
 class _StudentDetailScreenState extends State<StudentDetailScreen> {
-  bool _requestSent = false;
-  DateTime? _scheduledDate;
-
-  // Schedule Session with showDatePicker
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: now.add(const Duration(days: 1)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 90)),
-      builder: (context, child) {
-        return Theme(
-          data: ThemeData.dark().copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.primary,
-              onPrimary: Colors.white,
-              surface: Color(0xFF1B1942),
-              onSurface: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (!mounted) return;
-    if (picked != null) {
-      setState(() {
-        _scheduledDate = picked;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Session planned for ${picked.day}/${picked.month}/${picked.year}',
-          ),
-        ),
-      );
-    }
-  }
-
-  // Toggle request sent state
-  void _toggleRequest(Student student) {
-    setState(() {
-      _requestSent = !_requestSent;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.cardBg,
-        content: Text(
-          _requestSent
-              ? 'Swap request sent to ${student.name}!'
-              : 'Request cancelled',
-          style: const TextStyle(color: AppColors.accentCyan),
-        ),
-        action: _requestSent
-            ? SnackBarAction(
-                label: "View Match",
-                textColor: AppColors.accentPink,
-                onPressed: () {
-                  Navigator.pushNamed(context, '/match', arguments: student);
-                },
-              )
-            : null,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Dynamic student: If isMyProfile is true OR no argument is passed OR argument matches current user,
+    // Use the signed-in profile for own-profile routes or matching UIDs,
     // ALWAYS display the actively logged-in user dynamically!
     final studentArg = ModalRoute.of(context)?.settings.arguments as Student?;
-    final isMe = widget.isMyProfile ||
-        studentArg == null ||
-        (studentArg.name.trim().toLowerCase() ==
-            UserSession.currentUser.name.trim().toLowerCase());
+    final isCurrentUser =
+        UserSession.userId != null && studentArg?.id == UserSession.userId;
+    final isMe = widget.isMyProfile || studentArg == null || isCurrentUser;
     final student = isMe ? UserSession.currentUser : studentArg;
 
     final teachList = student.teachSkills.isNotEmpty
         ? student.teachSkills
-        : [student.teaches, 'Web Development', 'UI/UX Design'];
+        : student.teaches.trim().isEmpty
+        ? const <String>[]
+        : [student.teaches];
     final learnList = student.learnSkills.isNotEmpty
         ? student.learnSkills
-        : [student.wants, 'Graphic Design', 'Machine Learning'];
+        : student.wants.trim().isEmpty
+        ? const <String>[]
+        : [student.wants];
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -147,7 +79,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                       // Top navigation bar icons
                       SafeArea(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -157,7 +92,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                   shape: BoxShape.circle,
                                 ),
                                 child: IconButton(
-                                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                                  icon: const Icon(
+                                    Icons.arrow_back,
+                                    color: Colors.white,
+                                  ),
                                   onPressed: () => Navigator.pop(context),
                                 ),
                               ),
@@ -167,10 +105,15 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                   shape: BoxShape.circle,
                                 ),
                                 child: IconButton(
-                                  icon: const Icon(Icons.more_vert, color: Colors.white),
+                                  icon: const Icon(
+                                    Icons.more_vert,
+                                    color: Colors.white,
+                                  ),
                                   onPressed: () {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Profile options')),
+                                      const SnackBar(
+                                        content: Text('Profile options'),
+                                      ),
                                     );
                                   },
                                 ),
@@ -217,18 +160,19 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             const SizedBox(height: 12),
 
             // Bio
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
-                student.bio,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                  height: 1.4,
+            if (student.bio.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  student.bio,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 20),
 
             // Stats Counter Row: 5 Skills to Teach | 3 to Learn | 4.8 Rating
@@ -241,9 +185,17 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _buildStatItem('${teachList.length}', 'Skills to Teach'),
-                    Container(height: 30, width: 1, color: AppColors.cardBorder),
+                    Container(
+                      height: 30,
+                      width: 1,
+                      color: AppColors.cardBorder,
+                    ),
                     _buildStatItem('${learnList.length}', 'Skills to Learn'),
-                    Container(height: 30, width: 1, color: AppColors.cardBorder),
+                    Container(
+                      height: 30,
+                      width: 1,
+                      color: AppColors.cardBorder,
+                    ),
                     _buildStatItem('${student.rating}', 'Rating'),
                   ],
                 ),
@@ -269,36 +221,9 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             ),
             const SizedBox(height: 18),
 
-            // Planned Session Date (if selected)
-            if (_scheduledDate != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.accentCyan.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.accentCyan.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.calendar_month, color: AppColors.accentCyan, size: 20),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Session Scheduled: ${_scheduledDate!.day}/${_scheduledDate!.month}/${_scheduledDate!.year}',
-                        style: const TextStyle(
-                          color: AppColors.accentCyan,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             const SizedBox(height: 24),
 
-            // Action Buttons: Edit Profile for currentUser, or Send Request & Schedule for others
+            // Action Buttons: Edit Profile for currentUser, otherwise Send Request.
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: isMe
@@ -330,7 +255,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             setState(() {});
                           }
                         },
-                        icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                        icon: const Icon(
+                          Icons.edit_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                         label: const Text(
                           'Edit Profile',
                           style: TextStyle(
@@ -341,62 +270,43 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         ),
                       ),
                     )
-                  : Row(
-                      children: [
-                        // Full-width Send Request Button
-                        Expanded(
-                          flex: 3,
-                          child: Container(
-                            height: 50,
-                            decoration: BoxDecoration(
-                              gradient: _requestSent ? null : AppColors.primaryGradient,
-                              color: _requestSent ? const Color(0xFF23224B) : null,
+                  : SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: AppColors.primaryGradient,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.4),
+                              blurRadius: 14,
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
-                              boxShadow: _requestSent
-                                  ? null
-                                  : [
-                                      BoxShadow(
-                                        color: AppColors.primary.withValues(alpha: 0.4),
-                                        blurRadius: 14,
-                                      ),
-                                    ],
                             ),
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              onPressed: () => _toggleRequest(student),
-                              child: Text(
-                                _requestSent ? 'Request Pending ✓' : 'Send Request',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
+                          ),
+                          onPressed: () => Navigator.pushNamed(
+                            context,
+                            '/request',
+                            arguments: student,
+                          ),
+                          child: const Text(
+                            'Send Request',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        // Schedule Date Button
-                        Container(
-                          height: 50,
-                          width: 50,
-                          decoration: BoxDecoration(
-                            color: const Color(0x80161536),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.cardBorder),
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.calendar_month_outlined, color: AppColors.accentCyan),
-                            onPressed: _pickDate,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
             ),
             const SizedBox(height: 30),
@@ -421,10 +331,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
         const SizedBox(height: 3),
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
-            color: AppColors.textSecondary,
-          ),
+          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
         ),
       ],
     );
@@ -470,28 +377,42 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: skills.map((skill) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: color.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  skill,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+          if (skills.isEmpty)
+            Text(
+              showAdd
+                  ? 'Add your skills to get matches.'
+                  : 'No skills listed yet.',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 13,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: skills.map((skill) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
-                ),
-              );
-            }).toList(),
-          ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: color.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    skill,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
         ],
       ),
     );

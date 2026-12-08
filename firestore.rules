@@ -1,0 +1,531 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedStudent() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function signedIn() {
+      return verifiedStudent();
+    }
+
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function validSkillLabel(skill) {
+      return skill is string
+        && skill.size() >= 1
+        && skill.size() <= 60
+        && skill.matches('^[A-Za-z0-9+#./&()\\x27-]+( [A-Za-z0-9+#./&()\\x27-]+)*$');
+    }
+
+    function validSkillLists(labels, keys) {
+      return labels is list
+        && keys is list
+        && labels.size() <= 20
+        && keys.size() == labels.size()
+        && (labels.size() <= 0 || labels[0] is string)
+        && (labels.size() <= 1 || labels[1] is string)
+        && (labels.size() <= 2 || labels[2] is string)
+        && (labels.size() <= 3 || labels[3] is string)
+        && (labels.size() <= 4 || labels[4] is string)
+        && (labels.size() <= 5 || labels[5] is string)
+        && (labels.size() <= 6 || labels[6] is string)
+        && (labels.size() <= 7 || labels[7] is string)
+        && (labels.size() <= 8 || labels[8] is string)
+        && (labels.size() <= 9 || labels[9] is string)
+        && (labels.size() <= 10 || labels[10] is string)
+        && (labels.size() <= 11 || labels[11] is string)
+        && (labels.size() <= 12 || labels[12] is string)
+        && (labels.size() <= 13 || labels[13] is string)
+        && (labels.size() <= 14 || labels[14] is string)
+        && (labels.size() <= 15 || labels[15] is string)
+        && (labels.size() <= 16 || labels[16] is string)
+        && (labels.size() <= 17 || labels[17] is string)
+        && (labels.size() <= 18 || labels[18] is string)
+        && (labels.size() <= 19 || labels[19] is string)
+        && (
+          labels.size() == 0
+          || (
+            labels.join('|').matches(
+              '^([A-Za-z0-9+#./&()\\x27-]+( [A-Za-z0-9+#./&()\\x27-]+)*(\\|[A-Za-z0-9+#./&()\\x27-]+( [A-Za-z0-9+#./&()\\x27-]+)*)*)$'
+            )
+            && !labels.join('|').matches('.*[^|]{61}.*')
+          )
+        )
+        && keys.join('|') == labels.join('|').lower();
+    }
+
+    function validSkillKeyList(keys) {
+      return keys is list && keys.size() <= 20;
+    }
+
+    function validPhotoPath(uid, photoPath) {
+      return photoPath == null
+        || photoPath == 'profile_photos/' + uid + '/avatar'
+        || (photoPath is string
+          && photoPath.size() <= 2048
+          && photoPath.matches('https?://[^/]+(/.*)?'));
+    }
+
+    function validPublicProfile(uid, data) {
+      return data.keys().hasAll([
+          'displayName',
+          'department',
+          'bio',
+          'teachSkills',
+          'learnSkills',
+          'teachSkillKeys',
+          'learnSkillKeys',
+          'photoPath',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'displayName',
+          'department',
+          'bio',
+          'teachSkills',
+          'learnSkills',
+          'teachSkillKeys',
+          'learnSkillKeys',
+          'photoPath',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 80
+        && data.department is string
+        && data.department.size() <= 120
+        && data.bio is string
+        && data.bio.size() <= 500
+        && validSkillLists(data.teachSkills, data.teachSkillKeys)
+        && validSkillLists(data.learnSkills, data.learnSkillKeys)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && validPhotoPath(uid, data.photoPath);
+    }
+
+    function validSwapRequestDocument(data) {
+      return data.keys().hasAll([
+          'senderUid',
+          'receiverUid',
+          'offeredSkill',
+          'requestedSkill',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid',
+          'receiverUid',
+          'offeredSkill',
+          'requestedSkill',
+          'offeredSkillKey',
+          'requestedSkillKey',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.senderUid is string
+        && data.senderUid.size() > 0
+        && data.senderUid.size() <= 128
+        && data.receiverUid is string
+        && data.receiverUid.size() > 0
+        && data.receiverUid.size() <= 128
+        && data.senderUid != data.receiverUid
+        && data.offeredSkill is string
+        && data.offeredSkill.size() > 0
+        && (
+          !data.keys().hasAny(['offeredSkillKey'])
+          || data.offeredSkillKey is string
+        )
+        && data.requestedSkill is string
+        && data.requestedSkill.size() > 0
+        && (
+          !data.keys().hasAny(['requestedSkillKey'])
+          || data.requestedSkillKey is string
+        )
+        && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (
+          !data.keys().hasAny(['message'])
+          || (data.message is string && data.message.size() <= 500)
+        );
+    }
+
+    function validSwapRequestSkills(data) {
+      let senderPath =
+        /databases/$(database)/documents/publicProfiles/$(data.senderUid);
+      let receiverPath =
+        /databases/$(database)/documents/publicProfiles/$(data.receiverUid);
+      let sender = get(senderPath).data;
+      let receiver = get(receiverPath).data;
+
+      return validSkillKeyList(sender.teachSkillKeys)
+        && validSkillKeyList(sender.learnSkillKeys)
+        && validSkillKeyList(receiver.teachSkillKeys)
+        && validSkillKeyList(receiver.learnSkillKeys)
+        && data.offeredSkillKey in sender.teachSkillKeys
+        && data.requestedSkillKey in sender.learnSkillKeys
+        && data.requestedSkillKey in receiver.teachSkillKeys
+        && data.offeredSkillKey in receiver.learnSkillKeys;
+    }
+
+    function validSwapRequestCreate(data) {
+      let senderPath =
+        /databases/$(database)/documents/publicProfiles/$(request.auth.uid);
+      let receiverPath =
+        /databases/$(database)/documents/publicProfiles/$(data.receiverUid);
+
+      return signedIn()
+        && validSwapRequestDocument(data)
+        && data.keys().hasAll(['offeredSkillKey', 'requestedSkillKey'])
+        && validSkillLabel(data.offeredSkill)
+        && validSkillLabel(data.requestedSkill)
+        && data.offeredSkillKey == data.offeredSkill.lower()
+        && data.requestedSkillKey == data.requestedSkill.lower()
+        && data.senderUid == request.auth.uid
+        && data.status == 'pending'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && exists(senderPath)
+        && exists(receiverPath)
+        && validSwapRequestSkills(data);
+    }
+
+    function isAcceptedRequestParticipant(requestId) {
+      let requestPath =
+        /databases/$(database)/documents/swapRequests/$(requestId);
+      return signedIn()
+        && exists(requestPath)
+        && get(requestPath).data.status == 'accepted'
+        && (
+          request.auth.uid == get(requestPath).data.senderUid
+          || request.auth.uid == get(requestPath).data.receiverUid
+        );
+    }
+
+    function validConversationCreate(requestId, data) {
+      let requestPath =
+        /databases/$(database)/documents/swapRequests/$(requestId);
+      return signedIn()
+        && isAcceptedRequestParticipant(requestId)
+        && data.keys().hasAll([
+          'requestId',
+          'participantUids',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId',
+          'participantUids',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.requestId == requestId
+        && data.participantUids is list
+        && data.participantUids.size() == 2
+        && data.participantUids == [
+          get(requestPath).data.senderUid,
+          get(requestPath).data.receiverUid
+        ]
+        && request.auth.uid in data.participantUids
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isConversationParticipant(conversationId) {
+      let conversationPath =
+        /databases/$(database)/documents/conversations/$(conversationId);
+      return signedIn()
+        && exists(conversationPath)
+        && request.auth.uid
+          in get(conversationPath).data.participantUids;
+    }
+
+    function validConversationMessage(data) {
+      return data.keys().hasAll(['senderUid', 'text', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'text', 'createdAt'])
+        && data.senderUid is string
+        && data.senderUid.size() > 0
+        && data.senderUid.size() <= 128
+        && data.text is string
+        && data.text.size() > 0
+        && data.text.size() <= 2000
+        && data.text.matches('^\\S([\\s\\S]*\\S)?$')
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function validScheduledSessionData(data) {
+      return data.keys().hasAll([
+          'requestId',
+          'participantUids',
+          'proposedByUid',
+          'startsAt',
+          'durationMinutes',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId',
+          'participantUids',
+          'proposedByUid',
+          'startsAt',
+          'durationMinutes',
+          'notes',
+          'rescheduledFromSessionId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.requestId is string
+        && data.participantUids is list
+        && data.participantUids.size() == 2
+        && data.proposedByUid is string
+        && data.proposedByUid.size() > 0
+        && data.proposedByUid.size() <= 128
+        && data.proposedByUid in data.participantUids
+        && data.startsAt is timestamp
+        && data.durationMinutes is int
+        && data.durationMinutes >= 15
+        && data.durationMinutes <= 240
+        && data.status is string
+        && data.status in ['pending', 'accepted', 'declined', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (
+          !data.keys().hasAny(['notes'])
+          || (data.notes is string && data.notes.size() <= 500)
+        )
+        && (
+          !data.keys().hasAny(['rescheduledFromSessionId'])
+          || (
+            data.rescheduledFromSessionId is string
+            && data.rescheduledFromSessionId.matches('^[A-Za-z0-9_-]{1,128}$')
+          )
+        );
+    }
+
+    function scheduledSessionMatchesAcceptedRequest(requestId, data) {
+      let requestPath =
+        /databases/$(database)/documents/swapRequests/$(requestId);
+      return exists(requestPath)
+        && get(requestPath).data.status == 'accepted'
+        && data.requestId == requestId
+        && data.participantUids == [
+          get(requestPath).data.senderUid,
+          get(requestPath).data.receiverUid
+        ];
+    }
+
+    function validRescheduledSessionSource(requestId, data) {
+      return !data.keys().hasAny(['rescheduledFromSessionId'])
+        || (
+          exists(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          )
+          && get(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.requestId == requestId
+          && get(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.participantUids == data.participantUids
+          && get(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.status == 'accepted'
+          && get(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.startsAt > request.time
+        );
+    }
+
+    function validScheduledSessionCreate(sessionId, data) {
+      return signedIn()
+        && validScheduledSessionData(data)
+        && scheduledSessionMatchesAcceptedRequest(data.requestId, data)
+        && request.auth.uid in data.participantUids
+        && data.proposedByUid == request.auth.uid
+        && data.status == 'pending'
+        && data.startsAt > request.time
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && validRescheduledSessionSource(data.requestId, data);
+    }
+
+    function replacementSessionIsCancelledAfter(data) {
+      return !data.keys().hasAny(['rescheduledFromSessionId'])
+        || (
+          get(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.status == 'accepted'
+          && getAfter(
+            /databases/$(database)/documents/scheduledSessions/$(
+              data.rescheduledFromSessionId
+            )
+          ).data.status == 'cancelled'
+        );
+    }
+
+    function validScheduledSessionUpdate(sessionId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return signedIn()
+        && validScheduledSessionData(current)
+        && scheduledSessionMatchesAcceptedRequest(
+          current.requestId,
+          current
+        )
+        && request.auth.uid in current.participantUids
+        && next.diff(current).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && next.updatedAt == request.time
+        && (
+          (
+            current.status == 'pending'
+            && next.status == 'accepted'
+            && request.auth.uid != current.proposedByUid
+            && current.startsAt > request.time
+            && replacementSessionIsCancelledAfter(current)
+          )
+          || (
+            current.status == 'pending'
+            && next.status == 'declined'
+          )
+          || (
+            current.status == 'accepted'
+            && next.status == 'cancelled'
+            && current.startsAt > request.time
+          )
+        );
+    }
+
+    match /publicProfiles/{uid} {
+      allow get, list: if verifiedStudent();
+      allow create: if verifiedStudent()
+        && owns(uid)
+        && validPublicProfile(uid, request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if verifiedStudent()
+        && owns(uid)
+        && validPublicProfile(uid, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'department',
+          'bio',
+          'teachSkills',
+          'learnSkills',
+          'teachSkillKeys',
+          'learnSkillKeys',
+          'photoPath',
+          'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if verifiedStudent() && owns(uid);
+    }
+
+    match /users/{uid} {
+      allow read: if verifiedStudent() && owns(uid);
+      allow create: if verifiedStudent() && owns(uid)
+        && !request.resource.data.keys().hasAny(['rating', 'reviews']);
+      allow update: if verifiedStudent() && owns(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['rating', 'reviews']);
+      allow delete: if verifiedStudent() && false;
+    }
+
+    match /swapRequests/{requestId} {
+      allow create: if verifiedStudent()
+        && validSwapRequestCreate(request.resource.data);
+
+      allow get, list: if verifiedStudent()
+        && (
+          resource.data.senderUid == request.auth.uid
+          || resource.data.receiverUid == request.auth.uid
+        );
+
+      allow update: if verifiedStudent()
+        && validSwapRequestDocument(request.resource.data)
+        && request.auth.uid == resource.data.receiverUid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.status != resource.data.status
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'updatedAt'
+        ])
+        && request.resource.data.senderUid == resource.data.senderUid
+        && request.resource.data.receiverUid == resource.data.receiverUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if verifiedStudent() && false;
+    }
+
+    match /conversations/{requestId} {
+      allow get: if verifiedStudent()
+        && (
+          (
+            resource != null
+            && resource.data.participantUids is list
+            && request.auth.uid in resource.data.participantUids
+          )
+          || (resource == null && isAcceptedRequestParticipant(requestId))
+        );
+
+      allow list: if verifiedStudent()
+        && request.auth.uid in resource.data.participantUids;
+
+      allow create: if verifiedStudent()
+        && validConversationCreate(
+        requestId,
+        request.resource.data
+      );
+      allow update, delete: if verifiedStudent() && false;
+
+      match /messages/{messageId} {
+        allow get, list: if verifiedStudent()
+          && isConversationParticipant(requestId);
+        allow create: if verifiedStudent()
+          && isConversationParticipant(requestId)
+          && validConversationMessage(request.resource.data)
+          && request.resource.data.senderUid == request.auth.uid;
+        allow update, delete: if verifiedStudent() && false;
+      }
+    }
+
+    match /scheduledSessions/{sessionId} {
+      allow get, list: if verifiedStudent()
+        && request.auth.uid in resource.data.participantUids;
+      allow create: if verifiedStudent()
+        && validScheduledSessionCreate(
+        sessionId,
+        request.resource.data
+      );
+      allow update: if verifiedStudent()
+        && validScheduledSessionUpdate(sessionId);
+      allow delete: if verifiedStudent() && false;
+    }
+  }
+}
