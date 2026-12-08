@@ -44,7 +44,8 @@ class _RatingScreenState extends State<RatingScreen> {
   @override
   Widget build(BuildContext context) {
     final studentArg = ModalRoute.of(context)?.settings.arguments as Student?;
-    final peer = studentArg ??
+    final peer =
+        studentArg ??
         const Student(
           name: 'Sara Ahmed',
           department: 'SE - 2nd Year',
@@ -107,7 +108,11 @@ class _RatingScreenState extends State<RatingScreen> {
                     const SizedBox(height: 6),
                     Text(
                       UserSession.currentUser.name,
-                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -119,7 +124,11 @@ class _RatingScreenState extends State<RatingScreen> {
                       color: AppColors.cardBorder,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.close, color: AppColors.textSecondary, size: 14),
+                    child: const Icon(
+                      Icons.close,
+                      color: AppColors.textSecondary,
+                      size: 14,
+                    ),
                   ),
                 ),
                 Column(
@@ -133,7 +142,11 @@ class _RatingScreenState extends State<RatingScreen> {
                     const SizedBox(height: 6),
                     Text(
                       peer.name,
-                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -156,8 +169,12 @@ class _RatingScreenState extends State<RatingScreen> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: Icon(
-                      isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
-                      color: isFilled ? AppColors.accentGold : AppColors.cardBorder,
+                      isFilled
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      color: isFilled
+                          ? AppColors.accentGold
+                          : AppColors.cardBorder,
                       size: 38,
                     ),
                   ),
@@ -191,7 +208,10 @@ class _RatingScreenState extends State<RatingScreen> {
                 style: const TextStyle(color: Colors.white, fontSize: 13),
                 decoration: const InputDecoration(
                   hintText: 'Write your feedback...',
-                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                  hintStyle: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                  ),
                   border: InputBorder.none,
                 ),
               ),

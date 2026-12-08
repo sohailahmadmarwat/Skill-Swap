@@ -1,15 +1,27 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
+import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
+import '../utils/skill_names.dart';
 
 // Screen 4: Search & Explore Screen (3 of 5 Fully Functional Screens)
 // Demonstrates: StatefulWidget, setState, ListView.builder, Sets, Maps,
 // TextField with live search, Row, Column, Container, UserAvatar fallback,
 // BottomNavigationBar, and Navigation.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({
+    super.key,
+    this.firestoreService,
+    this.profilesStreamFactory,
+  });
+
+  final CloudFirestoreService? firestoreService;
+  final Stream<List<Student>> Function()? profilesStreamFactory;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -17,8 +29,15 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final List<Student> _students = [];
+  StreamSubscription<List<Student>>? _profilesSubscription;
+  Completer<void>? _refreshCompleter;
+  CloudFirestoreService? _firestoreService;
   String _query = '';
   String _selectedCategory = 'All';
+  bool _isLoading = true;
+  bool _isRefreshing = false;
+  String? _loadError;
 
   // Categories list
   final List<String> _categories = [
@@ -32,99 +51,203 @@ class _SearchScreenState extends State<SearchScreen> {
     'Others',
   ];
 
-  // Popular skills list
-  final List<String> _popularSkills = [
-    'Python',
-    'JavaScript',
-    'UI/UX Design',
-    'Graphic Design',
-    'Data Science',
-    'English',
-  ];
-
-  // Student database
-  final List<Student> _allStudents = [
-    const Student(
-      name: 'Sohail',
-      department: 'CS - 3rd Year',
-      teaches: 'Python',
-      wants: 'Figma',
-      rating: 4.8,
-      reviews: 12,
-      image: 'assets/images/student1.png',
-      teachSkills: ['Python', 'Web Dev', 'Data Structures'],
-      learnSkills: ['Figma', 'UI/UX Design'],
-    ),
-    const Student(
-      name: 'Sara Ahmed',
-      department: 'SE - 2nd Year',
-      teaches: 'UI/UX Design',
-      wants: 'Python',
-      rating: 4.6,
-      reviews: 8,
-      image: 'assets/images/student4.png',
-      teachSkills: ['Design', 'Figma', 'UI/UX'],
-      learnSkills: ['Python', 'Dart'],
-    ),
-    const Student(
-      name: 'Usman Tariq',
-      department: 'CS - 4th Year',
-      teaches: 'Data Science',
-      wants: 'Web Dev',
-      rating: 4.7,
-      reviews: 10,
-      image: 'assets/images/student3.png',
-      teachSkills: ['ML', 'Data Science', 'Python'],
-      learnSkills: ['Devops', 'Web Dev'],
-    ),
-    const Student(
-      name: 'Zainab Farooq',
-      department: 'BSE - 3rd Year',
-      teaches: 'English',
-      wants: 'Flutter',
-      rating: 4.9,
-      reviews: 15,
-      image: null, // First letter 'Z' fallback!
-      teachSkills: ['English', 'Communication'],
-      learnSkills: ['Flutter', 'Coding'],
-    ),
-    const Student(
-      name: 'Hamza Ali',
-      department: 'BEE - 2nd Semester',
-      teaches: 'Guitar',
-      wants: 'Graphic Design',
-      rating: 4.4,
-      reviews: 6,
-      image: null, // First letter 'H' fallback!
-      teachSkills: ['Guitar', 'Music'],
-      learnSkills: ['Graphic Design'],
-    ),
-  ];
-
   @override
   void dispose() {
+    unawaited(_profilesSubscription?.cancel());
     _searchController.dispose();
     super.dispose();
   }
 
-  // Filter students based on query and category
-  List<Student> get _filteredStudents {
-    final myName = UserSession.currentUser.name.trim().toLowerCase();
-    return _allStudents.where((student) {
-      if (student.name.trim().toLowerCase() == myName) {
-        return false;
+  @override
+  void initState() {
+    super.initState();
+    _subscribeToProfiles();
+  }
+
+  Stream<List<Student>> _createProfilesStream() {
+    final streamFactory = widget.profilesStreamFactory;
+    if (streamFactory != null) return streamFactory();
+
+    final service =
+        widget.firestoreService ??
+        (_firestoreService ??= CloudFirestoreService());
+    return service.watchPublicProfiles();
+  }
+
+  void _subscribeToProfiles() {
+    _profilesSubscription = _createProfilesStream().listen(
+      (students) {
+        if (!mounted) return;
+        setState(() {
+          _students
+            ..clear()
+            ..addAll(students);
+          _isLoading = false;
+          _loadError = null;
+        });
+        _completeRefresh();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _loadError = _profileErrorMessage(error);
+        });
+        _completeRefresh();
+      },
+    );
+  }
+
+  void _cancelProfilesSubscription() {
+    final subscription = _profilesSubscription;
+    _profilesSubscription = null;
+    if (subscription == null) return;
+
+    unawaited(
+      subscription.cancel().catchError((Object error, StackTrace stackTrace) {
+        debugPrint('Could not cancel the previous profile listener: $error');
+      }),
+    );
+  }
+
+  void _completeRefresh() {
+    final completer = _refreshCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  String _profileErrorMessage(Object error) {
+    if (error is FirebaseException) {
+      return switch (error.code) {
+        'permission-denied' ||
+        'unauthenticated' => 'Sign in again to search student profiles.',
+        'unavailable' || 'network-request-failed' =>
+          'Student search is temporarily unavailable. Check your connection and retry.',
+        _ => 'Could not load student profiles (${error.code}). Please retry.',
+      };
+    }
+    if (error is FormatException) {
+      return 'A student profile contains invalid data. Please retry later.';
+    }
+    return 'Could not load student profiles. Check your connection and retry.';
+  }
+
+  Future<void> _refreshProfiles() async {
+    if (_isRefreshing) return;
+
+    final completer = Completer<void>();
+    _refreshCompleter = completer;
+    setState(() {
+      _isRefreshing = true;
+      _loadError = null;
+      _isLoading = _students.isEmpty;
+    });
+
+    try {
+      _cancelProfilesSubscription();
+      if (!mounted) return;
+      _subscribeToProfiles();
+      await completer.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () {
+          if (!mounted) return;
+          setState(() {
+            _isLoading = false;
+            _loadError =
+                'Refreshing student profiles timed out. Check your connection and retry.';
+          });
+        },
+      );
+    } finally {
+      _refreshCompleter = null;
+      if (mounted) {
+        setState(() => _isRefreshing = false);
       }
-      final matchesQuery = _query.isEmpty ||
-          student.name.toLowerCase().contains(_query) ||
-          student.teaches.toLowerCase().contains(_query) ||
-          student.wants.toLowerCase().contains(_query) ||
-          student.teachSkills.any((s) => s.toLowerCase().contains(_query));
+    }
+  }
 
-      final matchesCategory = _selectedCategory == 'All' ||
-          student.category.toLowerCase() == _selectedCategory.toLowerCase();
+  String _normalizeSearchText(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
-      return matchesQuery && matchesCategory;
-    }).toList();
+  List<String> _teachingSkills(Student student) => skillLabelMap([
+    ...student.teachSkills,
+    student.teaches,
+  ], student.teachSkillKeys).values.toList();
+
+  List<String> _learningSkills(Student student) => skillLabelMap([
+    ...student.learnSkills,
+    student.wants,
+  ], student.learnSkillKeys).values.toList();
+
+  List<Student> get _otherStudents {
+    final currentUid = UserSession.userId;
+    final students = _students
+        .where(
+          (student) =>
+              student.id != null &&
+              (currentUid == null || student.id != currentUid),
+        )
+        .toList();
+    students.sort(
+      (first, second) =>
+          first.name.toLowerCase().compareTo(second.name.toLowerCase()),
+    );
+    return students;
+  }
+
+  List<String> get _popularSkills {
+    final skillCounts = <String, int>{};
+    final skillLabels = <String, String>{};
+
+    for (final student in _otherStudents) {
+      final skills = <String>{
+        ..._teachingSkills(student),
+        ..._learningSkills(student),
+      };
+      final normalizedSkills = <String>{};
+      for (final skill in skills) {
+        final key = _normalizeSearchText(skill);
+        if (key.isEmpty || !normalizedSkills.add(key)) continue;
+        skillLabels.putIfAbsent(key, () => skill.trim());
+        skillCounts.update(key, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+
+    final keys = skillCounts.keys.toList()
+      ..sort((first, second) {
+        final byCount = skillCounts[second]!.compareTo(skillCounts[first]!);
+        return byCount != 0
+            ? byCount
+            : skillLabels[first]!.compareTo(skillLabels[second]!);
+      });
+    return keys.take(6).map((key) => skillLabels[key]!).toList();
+  }
+
+  // Filter real profiles by query and the selected teaching-skill category.
+  List<Student> get _filteredStudents {
+    final query = _normalizeSearchText(_query);
+    return _otherStudents
+        .where((student) {
+          final searchableValues = [
+            student.name,
+            student.department,
+            ..._teachingSkills(student),
+            ..._learningSkills(student),
+          ];
+          final matchesQuery =
+              query.isEmpty ||
+              searchableValues.any(
+                (value) => _normalizeSearchText(value).contains(query),
+              );
+          final matchesCategory =
+              _selectedCategory == 'All' ||
+              _teachingSkills(
+                student,
+              ).any((skill) => categoryOf(skill) == _selectedCategory);
+          return matchesQuery && matchesCategory;
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -134,228 +257,266 @@ class _SearchScreenState extends State<SearchScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 14),
+        child: RefreshIndicator(
+          onRefresh: _refreshProfiles,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 14),
 
-              // Search Input Bar with Filter Action Icon
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0x80161536),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.cardBorder),
-                ),
-                child: TextField(
-                  controller: _searchController,
-                  style: const TextStyle(color: Colors.white),
-                  onChanged: (val) {
-                    setState(() {
-                      _query = val.trim().toLowerCase();
-                    });
-                  },
-                  decoration: InputDecoration(
-                    hintText: 'Search skills or categories...',
-                    hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 13),
-                    prefixIcon: const Icon(Icons.search, color: AppColors.accentCyan, size: 20),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_query.isNotEmpty)
-                          IconButton(
-                            icon: const Icon(Icons.close, color: AppColors.textMuted, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {
-                                _query = '';
-                              });
-                            },
+                // Search Input Bar with Filter Action Icon
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0x80161536),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: TextField(
+                    key: const ValueKey('student-search-input'),
+                    controller: _searchController,
+                    style: const TextStyle(color: Colors.white),
+                    onChanged: (val) {
+                      setState(() {
+                        _query = _normalizeSearchText(val);
+                      });
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Search students, skills, or departments...',
+                      hintStyle: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        color: AppColors.accentCyan,
+                        size: 20,
+                      ),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_query.isNotEmpty)
+                            IconButton(
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.textMuted,
+                                size: 18,
+                              ),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _query = '';
+                                });
+                              },
+                            ),
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.tune_rounded,
+                              color: AppColors.accentCyan,
+                              size: 18,
+                            ),
                           ),
-                        Container(
-                          margin: const EdgeInsets.only(right: 8),
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.tune_rounded,
-                            color: AppColors.accentCyan,
-                            size: 18,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                     ),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
 
-              // Horizontal Category Filter Pills: [All], [Coding], [Design]...
-              SizedBox(
-                height: 38,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _categories.length,
-                  separatorBuilder: (context, index) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final cat = _categories[index];
-                    final isSelected = _selectedCategory == cat;
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _selectedCategory = cat;
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          gradient: isSelected ? AppColors.primaryGradient : null,
-                          color: isSelected ? null : const Color(0x80161536),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: isSelected ? Colors.transparent : AppColors.cardBorder,
+                // Horizontal Category Filter Pills: [All], [Coding], [Design]...
+                SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _categories.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final cat = _categories[index];
+                      final isSelected = _selectedCategory == cat;
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedCategory = cat;
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
                           ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            cat,
-                            style: TextStyle(
-                              color: isSelected ? Colors.white : AppColors.textSecondary,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              fontSize: 13,
+                          decoration: BoxDecoration(
+                            gradient: isSelected
+                                ? AppColors.primaryGradient
+                                : null,
+                            color: isSelected ? null : const Color(0x80161536),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isSelected
+                                  ? Colors.transparent
+                                  : AppColors.cardBorder,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              cat,
+                              style: TextStyle(
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppColors.textSecondary,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: 22),
+                const SizedBox(height: 22),
 
-              // Popular Skills Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Popular Skills',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _query = '';
-                        _selectedCategory = 'All';
-                      });
-                    },
-                    child: const Text(
-                      'See All',
+                // Popular Skills Section
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Popular Skills',
                       style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.accentCyan,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Popular Skills Chips Wrap
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _popularSkills.map((skill) {
-                  return GestureDetector(
-                    onTap: () {
-                      _searchController.text = skill;
-                      setState(() {
-                        _query = skill.toLowerCase();
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1A193D),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                      ),
-                      child: Text(
-                        skill,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
+                    GestureDetector(
+                      onTap: () {
+                        _searchController.clear();
+                        setState(() {
+                          _query = '';
+                          _selectedCategory = 'All';
+                        });
+                      },
+                      child: const Text(
+                        'See All',
+                        style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                          color: AppColors.accentCyan,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 22),
+                  ],
+                ),
+                const SizedBox(height: 10),
 
-              // Available Students Section Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+                // Popular Skills Chips Wrap
+                if (_popularSkills.isEmpty)
                   const Text(
-                    'Available Students',
+                    'Student skills will appear here when profiles are available.',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
                     ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _popularSkills.map((skill) {
+                      return GestureDetector(
+                        onTap: () {
+                          _searchController.text = skill;
+                          setState(() {
+                            _query = _normalizeSearchText(skill);
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1A193D),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Text(
+                            skill,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _query = '';
-                        _searchController.clear();
-                        _selectedCategory = 'All';
-                      });
-                    },
-                    child: const Text(
-                      'See All',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.accentCyan,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 22),
 
-              // Available Students List
-              if (filtered.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  alignment: Alignment.center,
-                  child: Column(
-                    children: [
-                      Icon(Icons.search_off_rounded, color: AppColors.textMuted, size: 48),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'No students found matching your criteria',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                // Available Students Section Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Available Students',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
                       ),
-                    ],
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _query = '';
+                          _searchController.clear();
+                          _selectedCategory = 'All';
+                        });
+                      },
+                      child: const Text(
+                        'See All',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.accentCyan,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Available Students List
+                if (_loadError != null) _buildErrorNotice(),
+                if (_isLoading && _students.isEmpty)
+                  _buildLoadingNotice()
+                else if (_loadError == null && filtered.isEmpty)
+                  _buildEmptyState()
+                else if (filtered.isNotEmpty)
+                  ...filtered.map(
+                    (student) => _buildStudentSearchTile(student),
                   ),
-                )
-              else
-                ...filtered.map((student) => _buildStudentSearchTile(student)),
-              const SizedBox(height: 20),
-            ],
+                const SizedBox(height: 20),
+              ],
+            ),
           ),
         ),
       ),
@@ -364,119 +525,222 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  // Student Card specifically matching Screen 4 layout
-  Widget _buildStudentSearchTile(Student student) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: AppColors.glassBoxDecoration(radius: 16),
-      child: Row(
+  void _openStudentProfile(Student student) {
+    Navigator.pushNamed(context, '/student-detail', arguments: student);
+  }
+
+  Widget _buildLoadingNotice() => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 36),
+    child: Center(
+      child: CircularProgressIndicator(color: AppColors.accentCyan),
+    ),
+  );
+
+  Widget _buildErrorNotice() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 20),
+    child: Column(
+      children: [
+        Text(
+          _loadError!,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _refreshProfiles,
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('Retry'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildEmptyState() {
+    final noProfiles = _otherStudents.isEmpty;
+    final hasFilters = _query.isNotEmpty || _selectedCategory != 'All';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(
         children: [
-          // Avatar with first-letter fallback
-          UserAvatar(
-            name: student.name,
-            image: student.image,
-            radius: 22,
-            showGlow: true,
+          const Icon(
+            Icons.search_off_rounded,
+            color: AppColors.textMuted,
+            size: 48,
           ),
-          const SizedBox(width: 12),
-          // Student details
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  student.name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  student.department,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // Skills pills row & Rating (Flexible to prevent any horizontal overflow)
-                Row(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: student.teachSkills.take(2).map((skill) => Container(
-                                margin: const EdgeInsets.only(right: 6),
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  skill,
-                                  style: const TextStyle(
-                                    color: AppColors.accentCyan,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              )).toList(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.star, color: AppColors.accentGold, size: 13),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${student.rating} (${student.reviews})',
-                      style: const TextStyle(
-                        color: AppColors.accentGold,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+          const SizedBox(height: 12),
+          Text(
+            noProfiles
+                ? 'No other students have joined yet.'
+                : 'No students found matching your criteria.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 14,
             ),
           ),
-          const SizedBox(width: 8),
-          // Circular "+" Connect Button -> Navigates to Send Swap Request
-          GestureDetector(
-            onTap: () {
-              Navigator.pushNamed(
-                context,
-                '/request',
-                arguments: student,
-              );
-            },
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    blurRadius: 8,
+          if (hasFilters) ...[
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() {
+                  _query = '';
+                  _selectedCategory = 'All';
+                });
+              },
+              child: const Text('Clear search and filters'),
+            ),
+          ],
+          TextButton.icon(
+            onPressed: _refreshProfiles,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Refresh profiles'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Student Card specifically matching Screen 4 layout
+  Widget _buildStudentSearchTile(Student student) {
+    final teachingSkills = _teachingSkills(student);
+    final learningSkills = _learningSkills(student);
+    return GestureDetector(
+      key: ValueKey('search-result-${student.id}'),
+      onTap: () => _openStudentProfile(student),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: AppColors.glassBoxDecoration(radius: 16),
+        child: Row(
+          children: [
+            UserAvatar(
+              name: student.name,
+              image: student.image,
+              radius: 22,
+              showGlow: true,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    student.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    student.department,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Teaches: ${teachingSkills.join(', ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 10,
+                    ),
+                  ),
+                  Text(
+                    'Wants to learn: ${learningSkills.join(', ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 10,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: teachingSkills
+                                .take(2)
+                                .map(
+                                  (skill) => Container(
+                                    margin: const EdgeInsets.only(right: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      skill,
+                                      style: const TextStyle(
+                                        color: AppColors.accentCyan,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.star,
+                        color: AppColors.accentGold,
+                        size: 13,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${student.rating} (${student.reviews})',
+                        style: const TextStyle(
+                          color: AppColors.accentGold,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              child: const Icon(
-                Icons.add,
-                color: Colors.white,
-                size: 20,
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () {
+                Navigator.pushNamed(context, '/request', arguments: student);
+              },
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.4),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.add, color: Colors.white, size: 20),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -486,9 +750,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: Color(0xFF100F29),
-        border: Border(
-          top: BorderSide(color: AppColors.cardBorder, width: 1),
-        ),
+        border: Border(top: BorderSide(color: AppColors.cardBorder, width: 1)),
       ),
       child: BottomNavigationBar(
         currentIndex: 1, // Search active
@@ -497,7 +759,10 @@ class _SearchScreenState extends State<SearchScreen> {
         type: BottomNavigationBarType.fixed,
         selectedItemColor: AppColors.primaryLight,
         unselectedItemColor: AppColors.textMuted,
-        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+        selectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 12,
+        ),
         unselectedLabelStyle: const TextStyle(fontSize: 12),
         onTap: (index) {
           if (index == 0) {

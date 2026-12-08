@@ -1,0 +1,2163 @@
+import assert from 'node:assert/strict';
+
+const projectId = 'demo-skillswap';
+const firestoreBase =
+  `http://127.0.0.1:8180/v1/projects/${projectId}/databases/(default)/documents`;
+const authBase = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
+const storageBase = 'http://127.0.0.1:9199/v0';
+const storageBucket = `${projectId}.appspot.com`;
+let passed = 0;
+
+async function responseJson(response) {
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function setEmailVerified(user, emailVerified) {
+  const response = await fetch(`${authBase}/projects/${projectId}/accounts:update`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer owner',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      localId: user.uid,
+      emailVerified,
+    }),
+  });
+  const body = await responseJson(response);
+  assert.equal(response.status, 200, JSON.stringify(body));
+
+  // Sign in again so the test uses a newly issued token carrying the updated
+  // email_verified claim, rather than relying on accounts:update token behavior.
+  const signInResponse = await fetch(
+    `${authBase}/accounts:signInWithPassword?key=fake-api-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: user.email,
+        password: user.password,
+        returnSecureToken: true,
+      }),
+    },
+  );
+  const signInBody = await responseJson(signInResponse);
+  assert.equal(signInResponse.status, 200, JSON.stringify(signInBody));
+  const claims = JSON.parse(
+    Buffer.from(signInBody.idToken.split('.')[1], 'base64url').toString('utf8'),
+  );
+  assert.equal(
+    claims.email_verified,
+    emailVerified,
+    `Expected refreshed token email_verified=${emailVerified}, got ${claims.email_verified}.`,
+  );
+  user.token = signInBody.idToken;
+  return user;
+}
+
+async function createUser({ emailVerified = true } = {}) {
+  const response = await fetch(
+    `${authBase}/accounts:signUp?key=fake-api-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `student-${crypto.randomUUID()}@example.test`,
+        password: 'test-password-123',
+        returnSecureToken: true,
+      }),
+    },
+  );
+  const body = await responseJson(response);
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return setEmailVerified(
+    {
+      uid: body.localId,
+      token: body.idToken,
+      email: body.email,
+      password: 'test-password-123',
+    },
+    emailVerified,
+  );
+}
+
+function encodeValue(value) {
+  if (value === null) return { nullValue: null };
+  if (value instanceof Date) return { timestampValue: value.toISOString() };
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') {
+    return Number.isInteger(value)
+      ? { integerValue: String(value) }
+      : { doubleValue: value };
+  }
+  if (Array.isArray(value)) {
+    return { arrayValue: { values: value.map(encodeValue) } };
+  }
+  throw new TypeError(`Unsupported Firestore test value: ${value}`);
+}
+
+function encodeFields(fields) {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, encodeValue(value)]),
+  );
+}
+
+function updateWrite(collection, id, fields, options = {}) {
+  const write = {
+    update: {
+      name: `projects/${projectId}/databases/(default)/documents/${collection}/${id}`,
+      fields: encodeFields(fields),
+    },
+    updateMask: { fieldPaths: Object.keys(fields) },
+  };
+  if (options.transforms) write.updateTransforms = options.transforms;
+  if (options.precondition) write.currentDocument = options.precondition;
+  return write;
+}
+
+async function commit(token, writes) {
+  return fetch(`${firestoreBase}:commit`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ writes }),
+  });
+}
+
+async function getDocument(collection, id, token) {
+  return fetch(`${firestoreBase}/${collection}/${id}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function queryDocuments(collection, field, value, token) {
+  return fetch(`${firestoreBase}:runQuery`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: field },
+            op: 'EQUAL',
+            value: encodeValue(value),
+          },
+        },
+      },
+    }),
+  });
+}
+
+async function queryArrayContainsDocuments(collection, field, value, token) {
+  return fetch(`${firestoreBase}:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: field },
+            op: 'ARRAY_CONTAINS',
+            value: encodeValue(value),
+          },
+        },
+      },
+    }),
+  });
+}
+
+async function querySubcollection(parentPath, collection, token) {
+  return fetch(`${firestoreBase}/${parentPath}:runQuery`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      },
+    }),
+  });
+}
+
+function deleteWrite(collection, id) {
+  return {
+    delete: `projects/${projectId}/databases/(default)/documents/${collection}/${id}`,
+  };
+}
+
+function serverTimestampTransforms(...fieldPaths) {
+  return fieldPaths.map((fieldPath) => ({
+    fieldPath,
+    setToServerValue: 'REQUEST_TIME',
+  }));
+}
+
+function profileFields(overrides = {}) {
+  return {
+    displayName: 'Emulator Student',
+    department: 'CS',
+    bio: 'A test profile.',
+    teachSkills: ['Dart'],
+    learnSkills: ['Design'],
+    teachSkillKeys: ['dart'],
+    learnSkillKeys: ['design'],
+    photoPath: null,
+    ...overrides,
+  };
+}
+
+async function createProfile(user, fields, id = user.uid) {
+  return commit(user.token, [
+    updateWrite('publicProfiles', id, fields, {
+      transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+      precondition: { exists: false },
+    }),
+  ]);
+}
+
+async function check(name, callback) {
+  await callback();
+  passed++;
+  console.log(`PASS ${name}`);
+}
+
+async function expectDenied(response, label) {
+  const body = await responseJson(response);
+  assert.ok(
+    response.status === 401 || response.status === 403,
+    `${label}: expected authorization denial, got ${response.status}: ${JSON.stringify(body)}`,
+  );
+}
+
+async function firestoreTests(studentA, studentB, studentC) {
+  const twentySkills = Array.from({ length: 20 }, (_, index) => `Skill ${index}`);
+  await check('accepts 20 string skills in both lists', async () => {
+    const response = await createProfile(studentA, profileFields({
+      teachSkills: twentySkills,
+      learnSkills: twentySkills,
+      teachSkillKeys: twentySkills.map((skill) => skill.toLowerCase()),
+      learnSkillKeys: twentySkills.map((skill) => skill.toLowerCase()),
+      photoPath: 'https://lh3.googleusercontent.com/student-avatar',
+    }));
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('rejects non-string teach skill entries', async () => {
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({
+          teachSkills: [...twentySkills.slice(0, 19), 42],
+          teachSkillKeys: [...twentySkills.slice(0, 19), '42'].map((skill) =>
+            String(skill).toLowerCase(),
+          ),
+        }),
+      ),
+      'Non-string teach skill',
+    );
+  });
+
+  await check('rejects non-string learn skill entries', async () => {
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({
+          learnSkills: ['Design', false],
+          learnSkillKeys: ['design', 'false'],
+        }),
+      ),
+      'Non-string learn skill',
+    );
+  });
+
+  await check('rejects skill lists larger than 20', async () => {
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({
+          teachSkills: [...twentySkills, 'Skill 21'],
+          teachSkillKeys: [...twentySkills, 'Skill 21'].map((skill) =>
+            skill.toLowerCase(),
+          ),
+        }),
+      ),
+      'Oversized skill list',
+    );
+  });
+
+  await check('accepts a valid profile with canonical skill keys', async () => {
+    const response = await createProfile(studentB, profileFields());
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('rejects a profile skill key that does not match its label', async () => {
+    await expectDenied(
+      await createProfile(studentC, profileFields({ teachSkillKeys: ['python'] })),
+      'Mismatched profile skill key',
+    );
+  });
+
+  await check('rejects profile label and key list size mismatches', async () => {
+    await expectDenied(
+      await createProfile(studentC, profileFields({ teachSkillKeys: [] })),
+      'Profile skill key size mismatch',
+    );
+  });
+
+  await check('rejects profile skill labels longer than 60 characters', async () => {
+    const label = 'a'.repeat(61);
+    await expectDenied(
+      await createProfile(studentC, profileFields({
+        teachSkills: [label],
+        teachSkillKeys: [label.toLowerCase()],
+      })),
+      'Overlong profile skill label',
+    );
+  });
+
+  await check('rejects profile skill labels with double spaces', async () => {
+    await expectDenied(
+      await createProfile(studentC, profileFields({
+        teachSkills: ['C++  Basics'],
+        teachSkillKeys: ['c++  basics'],
+      })),
+      'Unclean profile skill label',
+    );
+  });
+
+  await check('rejects disallowed characters in profile skill labels', async () => {
+    await expectDenied(
+      await createProfile(studentC, profileFields({
+        teachSkills: ['Café'],
+        teachSkillKeys: ['café'],
+      })),
+      'Disallowed profile skill character',
+    );
+  });
+
+  await check('rejects the join delimiter in stored skill keys', async () => {
+    await expectDenied(
+      await createProfile(studentC, profileFields({
+        teachSkillKeys: ['dart|design'],
+      })),
+      'Join delimiter inside skill key',
+    );
+  });
+
+  await check('profile updates require valid paired skill keys', async () => {
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite('publicProfiles', studentB.uid, {
+          teachSkillKeys: ['wrong'],
+        }, { transforms: serverTimestampTransforms('updatedAt') }),
+      ]),
+      'Mismatched update skill key',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite('publicProfiles', studentB.uid, {
+          learnSkillKeys: [],
+        }, { transforms: serverTimestampTransforms('updatedAt') }),
+      ]),
+      'Update skill list size mismatch',
+    );
+  });
+
+  await check('rejects non-list skill fields', async () => {
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({ learnSkills: 'Design' }),
+      ),
+      'Non-list skill field',
+    );
+  });
+
+  await check('rejects malformed or oversized photo references', async () => {
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({ photoPath: 'file:///local/photo.png' }),
+      ),
+      'Unsupported photo scheme',
+    );
+    await expectDenied(
+      await createProfile(
+        studentB,
+        profileFields({ photoPath: `https://example.test/${'x'.repeat(2050)}` }),
+      ),
+      'Oversized photo URL',
+    );
+  });
+
+  await check('authenticated students can discover public profiles', async () => {
+    const response = await getDocument('publicProfiles', studentA.uid, studentB.token);
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('unauthenticated users cannot discover public profiles', async () => {
+    const response = await getDocument('publicProfiles', studentA.uid);
+    await expectDenied(response, 'Anonymous profile read');
+  });
+
+  await check('students cannot modify another student profile', async () => {
+    const response = await commit(studentB.token, [
+      updateWrite(
+        'publicProfiles',
+        studentA.uid,
+        { displayName: 'Changed by another student' },
+      ),
+    ]);
+    await expectDenied(response, 'Cross-student profile update');
+  });
+
+  await check('owners can update their profile with a server timestamp', async () => {
+    const response = await commit(studentA.token, [
+      updateWrite(
+        'publicProfiles',
+        studentA.uid,
+        { displayName: 'Updated Student' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('profile updates without a server timestamp are denied', async () => {
+    const response = await commit(studentA.token, [
+      updateWrite('publicProfiles', studentA.uid, {
+        displayName: 'Invalid timestamp update',
+      }),
+    ]);
+    await expectDenied(response, 'Missing updatedAt server timestamp');
+  });
+
+  await check('students cannot add public rating aggregates', async () => {
+    const response = await commit(studentA.token, [
+      updateWrite('publicProfiles', studentA.uid, { rating: 5, reviews: 99 }),
+    ]);
+    await expectDenied(response, 'Public aggregate update');
+  });
+
+  await check('students cannot change createdAt', async () => {
+    const response = await commit(studentA.token, [
+      updateWrite(
+        'publicProfiles',
+        studentA.uid,
+        {},
+        { transforms: serverTimestampTransforms('createdAt') },
+      ),
+    ]);
+    await expectDenied(response, 'createdAt update');
+  });
+
+  await check('private account creation cannot inject aggregates', async () => {
+    const response = await commit(studentB.token, [
+      updateWrite(
+        'users',
+        studentB.uid,
+        { email: 'student@example.test', rating: 5, reviews: 99 },
+        { precondition: { exists: false } },
+      ),
+    ]);
+    await expectDenied(response, 'Private aggregate creation');
+  });
+
+  await check('private account updates cannot modify aggregates', async () => {
+    const createResponse = await commit(studentB.token, [
+      updateWrite(
+        'users',
+        studentB.uid,
+        { email: 'student@example.test' },
+        { precondition: { exists: false } },
+      ),
+    ]);
+    assert.equal(createResponse.status, 200);
+
+    const updateResponse = await commit(studentB.token, [
+      updateWrite('users', studentB.uid, { rating: 5, reviews: 99 }),
+    ]);
+    await expectDenied(updateResponse, 'Private aggregate update');
+  });
+
+  await check('private account documents are owner-only', async () => {
+    const ownerRead = await getDocument('users', studentB.uid, studentB.token);
+    const foreignRead = await getDocument('users', studentB.uid, studentA.token);
+    const anonymousRead = await getDocument('users', studentB.uid);
+    assert.equal(ownerRead.status, 200);
+    await expectDenied(foreignRead, 'Cross-student private read');
+    await expectDenied(anonymousRead, 'Anonymous private read');
+  });
+
+  await check('a failed multi-document migration write is atomic', async () => {
+    const privateCreate = await commit(studentC.token, [
+      updateWrite(
+        'users',
+        studentC.uid,
+        { email: 'legacy@example.test' },
+        { precondition: { exists: false } },
+      ),
+    ]);
+    assert.equal(privateCreate.status, 200);
+
+    const response = await commit(studentC.token, [
+      updateWrite(
+        'publicProfiles',
+        studentC.uid,
+        profileFields(),
+        {
+          transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+          precondition: { exists: false },
+        },
+      ),
+      updateWrite('users', studentC.uid, { rating: 5 }),
+    ]);
+    await expectDenied(response, 'Migration with forbidden aggregate update');
+    const candidate = await getDocument(
+      'publicProfiles',
+      studentC.uid,
+      studentC.token,
+    );
+    assert.equal(candidate.status, 404);
+  });
+
+  await check('a repeated migration cannot replace a custom profile', async () => {
+    const before = await getDocument(
+      'publicProfiles',
+      studentA.uid,
+      studentA.token,
+    );
+    const beforeBody = await responseJson(before);
+    const retry = await commit(studentA.token, [
+      updateWrite(
+        'publicProfiles',
+        studentA.uid,
+        profileFields({ displayName: 'Legacy replacement' }),
+        {
+          transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+    assert.equal(retry.status, 409);
+    const after = await getDocument(
+      'publicProfiles',
+      studentA.uid,
+      studentA.token,
+    );
+    const afterBody = await responseJson(after);
+    assert.equal(
+      afterBody.fields.displayName.stringValue,
+      beforeBody.fields.displayName.stringValue,
+    );
+  });
+}
+
+async function swapRequestTests(studentA, studentB, studentC) {
+  await check('prepares mutually compatible request profiles', async () => {
+    for (const [user, teachSkills, learnSkills] of [
+      [studentA, ['Dart'], ['Design']],
+      [studentB, ['Design'], ['Dart']],
+    ]) {
+      const response = await commit(user.token, [
+        updateWrite(
+          'publicProfiles',
+          user.uid,
+          {
+            teachSkills,
+            learnSkills,
+            teachSkillKeys: teachSkills.map((skill) => skill.toLowerCase()),
+            learnSkillKeys: learnSkills.map((skill) => skill.toLowerCase()),
+          },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]);
+      assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+    }
+  });
+
+  const requestId = `request-${crypto.randomUUID()}`;
+  const requestFields = {
+    senderUid: studentA.uid,
+    receiverUid: studentB.uid,
+    offeredSkill: 'Dart',
+    requestedSkill: 'Design',
+    offeredSkillKey: 'dart',
+    requestedSkillKey: 'design',
+    message: 'Interested in exchanging skills?',
+    status: 'pending',
+  };
+  const createRequest = async (token, fields, id = `request-${crypto.randomUUID()}`) =>
+    commit(token, [
+      updateWrite('swapRequests', id, fields, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+
+  await check('authenticated sender can create a valid request', async () => {
+    const response = await createRequest(studentA.token, requestFields, requestId);
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('request reads are limited to sender and receiver', async () => {
+    assert.equal((await getDocument('swapRequests', requestId, studentA.token)).status, 200);
+    assert.equal((await getDocument('swapRequests', requestId, studentB.token)).status, 200);
+    await expectDenied(
+      await getDocument('swapRequests', requestId, studentC.token),
+      'Non-participant request read',
+    );
+    await expectDenied(
+      await getDocument('swapRequests', requestId),
+      'Anonymous request read',
+    );
+  });
+
+  await check('participant-constrained request queries are allowed', async () => {
+    const incoming = await queryDocuments(
+      'swapRequests',
+      'receiverUid',
+      studentB.uid,
+      studentB.token,
+    );
+    const outgoing = await queryDocuments(
+      'swapRequests',
+      'senderUid',
+      studentA.uid,
+      studentA.token,
+    );
+    assert.equal(incoming.status, 200, await incoming.text());
+    assert.equal(outgoing.status, 200, await outgoing.text());
+
+    const unrestricted = await fetch(`${firestoreBase}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${studentA.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: { from: [{ collectionId: 'swapRequests' }] },
+      }),
+    });
+    await expectDenied(unrestricted, 'Unrestricted request query');
+  });
+
+  await check('anonymous users cannot create requests', async () => {
+    await expectDenied(
+      await createRequest(null, requestFields),
+      'Anonymous request create',
+    );
+  });
+
+  await check('request creation rejects spoofing, self-requests, and missing profiles', async () => {
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        senderUid: studentB.uid,
+      }),
+      'Spoofed sender UID',
+    );
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        receiverUid: studentA.uid,
+      }),
+      'Self request',
+    );
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        receiverUid: studentC.uid,
+      }),
+      'Missing receiver profile',
+    );
+  });
+
+  await check('request creation validates both profiles skill lists', async () => {
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        offeredSkill: 'Unavailable',
+        offeredSkillKey: 'unavailable',
+      }),
+      'Offered skill not in both profiles',
+    );
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        requestedSkill: 'Unavailable',
+        requestedSkillKey: 'unavailable',
+      }),
+      'Requested skill not in both profiles',
+    );
+  });
+
+  await check('request create rejects a key that does not match its label', async () => {
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        offeredSkillKey: 'python',
+      }),
+      'Mismatched request skill key',
+    );
+  });
+
+  await check('request create rejects matching keys absent from profile lists', async () => {
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        offeredSkill: 'Python',
+        offeredSkillKey: 'python',
+      }),
+      'Request skill key absent from profile lists',
+    );
+  });
+
+  await check('request create requires skill keys', async () => {
+    const { offeredSkillKey, requestedSkillKey, ...legacyShape } = requestFields;
+    await expectDenied(
+      await createRequest(studentA.token, legacyShape),
+      'New request missing skill keys',
+    );
+  });
+
+  await check('an old keyless request can still be accepted', async () => {
+    const oldRequestId = `legacy-request-${crypto.randomUUID()}`;
+    const seeded = await commit('owner', [
+      updateWrite('swapRequests', oldRequestId, {
+        senderUid: studentA.uid,
+        receiverUid: studentB.uid,
+        offeredSkill: 'Dart',
+        requestedSkill: 'Design',
+        status: 'pending',
+      }, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+    assert.equal(seeded.status, 200, JSON.stringify(await responseJson(seeded)));
+    const accepted = await commit(studentB.token, [
+      updateWrite('swapRequests', oldRequestId, { status: 'accepted' }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+    assert.equal(accepted.status, 200, JSON.stringify(await responseJson(accepted)));
+  });
+
+  await check('request creation validates status, fields, message, and timestamps', async () => {
+    await expectDenied(
+      await createRequest(studentA.token, { ...requestFields, status: 'accepted' }),
+      'Non-pending initial status',
+    );
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        privateEmail: 'not-allowed@example.test',
+      }),
+      'Unexpected request field',
+    );
+    await expectDenied(
+      await createRequest(studentA.token, {
+        ...requestFields,
+        message: 'x'.repeat(501),
+      }),
+      'Oversized request message',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('swapRequests', `request-${crypto.randomUUID()}`, requestFields, {
+          precondition: { exists: false },
+        }),
+      ]),
+      'Missing server timestamps',
+    );
+  });
+
+  await check('only the receiver can accept a pending request', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Sender acceptance',
+    );
+    await expectDenied(
+      await commit(studentC.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Third-party acceptance',
+    );
+    const accepted = await commit(studentB.token, [
+      updateWrite(
+        'swapRequests',
+        requestId,
+        { status: 'accepted' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(accepted.status, 200, JSON.stringify(await responseJson(accepted)));
+  });
+
+  await check('accepted requests cannot be answered or changed to an invalid status', async () => {
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'rejected' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Terminal status transition',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'cancelled' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Unknown status update',
+    );
+  });
+
+  await check('status updates cannot mutate immutable request fields', async () => {
+    const immutableChanges = [
+      { senderUid: studentC.uid },
+      { receiverUid: studentC.uid },
+      { offeredSkill: 'Unavailable' },
+      { requestedSkill: 'Unavailable' },
+      { message: 'Changed message' },
+    ];
+    for (const fields of immutableChanges) {
+      const pendingId = `request-${crypto.randomUUID()}`;
+      const response = await createRequest(
+        studentA.token,
+        requestFields,
+        pendingId,
+      );
+      assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+      await expectDenied(
+        await commit(studentB.token, [
+          updateWrite(
+            'swapRequests',
+            pendingId,
+            { ...fields, status: 'accepted' },
+            { transforms: serverTimestampTransforms('updatedAt') },
+          ),
+        ]),
+        `Immutable field ${Object.keys(fields)[0]}`,
+      );
+    }
+
+    const createdAtId = `request-${crypto.randomUUID()}`;
+    const createdAtRequest = await createRequest(
+      studentA.token,
+      requestFields,
+      createdAtId,
+    );
+    assert.equal(
+      createdAtRequest.status,
+      200,
+      JSON.stringify(await responseJson(createdAtRequest)),
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'swapRequests',
+          createdAtId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('createdAt', 'updatedAt') },
+        ),
+      ]),
+      'createdAt mutation',
+    );
+  });
+
+  await check('only the receiver can reject a separate pending request', async () => {
+    const rejectedId = `request-${crypto.randomUUID()}`;
+    const created = await createRequest(studentB.token, {
+      senderUid: studentB.uid,
+      receiverUid: studentA.uid,
+      offeredSkill: 'Design',
+      requestedSkill: 'Dart',
+      offeredSkillKey: 'design',
+      requestedSkillKey: 'dart',
+      status: 'pending',
+    }, rejectedId);
+    assert.equal(created.status, 200, JSON.stringify(await responseJson(created)));
+
+    const rejected = await commit(studentA.token, [
+      updateWrite(
+        'swapRequests',
+        rejectedId,
+        { status: 'rejected' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(rejected.status, 200, JSON.stringify(await responseJson(rejected)));
+  });
+
+  await check('request deletion is denied', async () => {
+    await expectDenied(
+      await commit(studentA.token, [deleteWrite('swapRequests', requestId)]),
+      'Request deletion',
+    );
+  });
+
+  await check('distinct duplicate pending documents remain possible under rules', async () => {
+    const duplicate = await createRequest(studentA.token, requestFields);
+    assert.equal(duplicate.status, 200, JSON.stringify(await responseJson(duplicate)));
+  });
+
+  return requestId;
+}
+
+async function chatTests(studentA, studentB, studentC, acceptedRequestId) {
+  const participants = [studentA.uid, studentB.uid];
+
+  async function createLinkedRequest(requestId, status = 'pending') {
+    const response = await commit(studentA.token, [
+      updateWrite(
+        'swapRequests',
+        requestId,
+        {
+          senderUid: studentA.uid,
+          receiverUid: studentB.uid,
+          offeredSkill: 'Dart',
+          requestedSkill: 'Design',
+          offeredSkillKey: 'dart',
+          requestedSkillKey: 'design',
+          status: 'pending',
+        },
+        {
+          transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+    if (status === 'rejected') {
+      const rejected = await commit(studentB.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'rejected' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]);
+      assert.equal(rejected.status, 200, JSON.stringify(await responseJson(rejected)));
+    }
+    return requestId;
+  }
+
+  async function createConversation(
+    token,
+    documentId,
+    fields = {},
+    { timestamps = true } = {},
+  ) {
+    return commit(token, [
+      updateWrite(
+        'conversations',
+        documentId,
+        {
+          requestId: documentId,
+          participantUids: participants,
+          ...fields,
+        },
+        {
+          ...(timestamps
+            ? {
+                transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+              }
+            : {}),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+  }
+
+  async function createMessage(
+    token,
+    conversationId,
+    messageId,
+    fields = {},
+    { timestamps = true } = {},
+  ) {
+    return commit(token, [
+      updateWrite(
+        `conversations/${conversationId}/messages`,
+        messageId,
+        {
+          senderUid: studentA.uid,
+          text: 'Hello from the emulator.',
+          ...fields,
+        },
+        {
+          ...(timestamps
+            ? { transforms: serverTimestampTransforms('createdAt') }
+            : {}),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+  }
+
+  await check('participants can check for an uncreated accepted conversation', async () => {
+    const response = await getDocument(
+      'conversations',
+      acceptedRequestId,
+      studentA.token,
+    );
+    assert.equal(response.status, 404, await response.text());
+  });
+
+  await check('conversation creation requires accepted request and exact linkage', async () => {
+    const pendingId = await createLinkedRequest(
+      `chat-pending-${crypto.randomUUID()}`,
+    );
+    const rejectedId = await createLinkedRequest(
+      `chat-rejected-${crypto.randomUUID()}`,
+      'rejected',
+    );
+
+    await expectDenied(
+      await createConversation(studentA.token, pendingId),
+      'Pending request conversation',
+    );
+    await expectDenied(
+      await createConversation(studentA.token, rejectedId),
+      'Rejected request conversation',
+    );
+    await expectDenied(
+      await createConversation(studentA.token, `missing-${crypto.randomUUID()}`),
+      'Missing request conversation',
+    );
+    await expectDenied(
+      await createConversation(studentA.token, acceptedRequestId, {
+        requestId: 'different-request-id',
+      }),
+      'Mismatched conversation request ID',
+    );
+  });
+
+  await check('conversation creation rejects invalid and spoofed participant lists', async () => {
+    for (const invalidParticipants of [
+      [studentA.uid],
+      [studentA.uid, studentC.uid],
+      [studentA.uid, studentB.uid, studentC.uid],
+      [studentA.uid, studentA.uid],
+      [studentB.uid, studentA.uid],
+    ]) {
+      await expectDenied(
+        await createConversation(
+          studentA.token,
+          acceptedRequestId,
+          { participantUids: invalidParticipants },
+        ),
+        'Invalid conversation participants',
+      );
+    }
+    await expectDenied(
+      await createConversation(studentA.token, acceptedRequestId, {
+        privateEmail: 'not-allowed@example.test',
+      }),
+      'Private conversation fields',
+    );
+  });
+
+  await check('only authenticated request participants can create conversations', async () => {
+    await expectDenied(
+      await createConversation(null, acceptedRequestId),
+      'Anonymous conversation creation',
+    );
+    await expectDenied(
+      await createConversation(studentC.token, acceptedRequestId),
+      'Non-participant conversation creation',
+    );
+  });
+
+  await check('conversation timestamps must be server timestamps', async () => {
+    await expectDenied(
+      await createConversation(
+        studentA.token,
+        acceptedRequestId,
+        {
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        { timestamps: false },
+      ),
+      'Client-supplied conversation timestamps',
+    );
+  });
+
+  await check('accepted request participant can create its linked conversation once', async () => {
+    const response = await createConversation(
+      studentA.token,
+      acceptedRequestId,
+    );
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+
+    const duplicate = await createConversation(
+      studentB.token,
+      acceptedRequestId,
+    );
+    assert.notEqual(duplicate.status, 200);
+  });
+
+  await check('conversation reads and queries are participant-only', async () => {
+    const arrayQueryProbe = await queryArrayContainsDocuments(
+      'publicProfiles',
+      'teachSkills',
+      'Dart',
+      studentA.token,
+    );
+    const arrayQueryProbeBody = await responseJson(arrayQueryProbe);
+    assert.ok(
+      arrayQueryProbeBody.some(
+        (row) => row.document?.name.endsWith(`/${studentA.uid}`),
+      ),
+      JSON.stringify(arrayQueryProbeBody),
+    );
+
+    const stored = await responseJson(
+      await getDocument('conversations', acceptedRequestId, studentA.token),
+    );
+    const storedParticipants = stored.fields.participantUids.arrayValue.values
+      .map((value) => value.stringValue);
+    assert.deepEqual(storedParticipants, participants);
+
+    assert.equal(
+      (
+        await getDocument(
+          'conversations',
+          acceptedRequestId,
+          studentA.token,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await getDocument(
+          'conversations',
+          acceptedRequestId,
+          studentB.token,
+        )
+      ).status,
+      200,
+    );
+    await expectDenied(
+      await getDocument(
+        'conversations',
+        acceptedRequestId,
+        studentC.token,
+      ),
+      'Non-participant conversation read',
+    );
+    await expectDenied(
+      await getDocument('conversations', acceptedRequestId),
+      'Anonymous conversation read',
+    );
+
+    for (const user of [studentA, studentB]) {
+      const filtered = await queryArrayContainsDocuments(
+        'conversations',
+        'participantUids',
+        user.uid,
+        user.token,
+      );
+      assert.equal(
+        filtered.status,
+        200,
+        `${user.uid}: ${await filtered.text()}`,
+      );
+    }
+    const unrestricted = await fetch(`${firestoreBase}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${studentA.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: { from: [{ collectionId: 'conversations' }] },
+      }),
+    });
+    await expectDenied(unrestricted, 'Unrestricted conversation query');
+  });
+
+  const messageId = `message-${crypto.randomUUID()}`;
+  await check('conversation participant can create a server-timestamped message', async () => {
+    const response = await createMessage(
+      studentA.token,
+      acceptedRequestId,
+      messageId,
+    );
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('an existing message ID cannot overwrite its original message', async () => {
+    const duplicate = await commit(studentA.token, [
+      updateWrite(
+        `conversations/${acceptedRequestId}/messages`,
+        messageId,
+        {
+          senderUid: studentA.uid,
+          text: 'Replacement text must not be stored.',
+        },
+        { transforms: serverTimestampTransforms('createdAt') },
+      ),
+    ]);
+    await expectDenied(duplicate, 'Duplicate message ID update');
+
+    const stored = await responseJson(
+      await getDocument(
+        `conversations/${acceptedRequestId}/messages`,
+        messageId,
+        studentA.token,
+      ),
+    );
+    assert.equal(stored.fields.text.stringValue, 'Hello from the emulator.');
+  });
+
+  await check('conversation message accepts the maximum supported text length', async () => {
+    const response = await createMessage(
+      studentA.token,
+      acceptedRequestId,
+      `maximum-${crypto.randomUUID()}`,
+      { text: 'x'.repeat(2000) },
+    );
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+  });
+
+  await check('messages are readable only by conversation participants', async () => {
+    assert.equal(
+      (
+        await getDocument(
+          `conversations/${acceptedRequestId}/messages`,
+          messageId,
+          studentA.token,
+        )
+      ).status,
+      200,
+    );
+    const senderQuery = await querySubcollection(
+      `conversations/${acceptedRequestId}`,
+      'messages',
+      studentA.token,
+    );
+    const receiverQuery = await querySubcollection(
+      `conversations/${acceptedRequestId}`,
+      'messages',
+      studentB.token,
+    );
+    assert.equal(senderQuery.status, 200, await senderQuery.text());
+    assert.equal(receiverQuery.status, 200, await receiverQuery.text());
+    await expectDenied(
+      await querySubcollection(
+        `conversations/${acceptedRequestId}`,
+        'messages',
+        studentC.token,
+      ),
+      'Non-participant message query',
+    );
+    assert.equal(
+      (
+        await getDocument(
+          `conversations/${acceptedRequestId}/messages`,
+          messageId,
+          studentB.token,
+        )
+      ).status,
+      200,
+    );
+    await expectDenied(
+      await getDocument(
+        `conversations/${acceptedRequestId}/messages`,
+        messageId,
+        studentC.token,
+      ),
+      'Non-participant message read',
+    );
+    await expectDenied(
+      await getDocument(
+        `conversations/${acceptedRequestId}/messages`,
+        messageId,
+      ),
+      'Anonymous message read',
+    );
+  });
+
+  await check('messages reject sender spoofing, malformed text, and client timestamps', async () => {
+    const invalidMessages = [
+      { senderUid: studentB.uid },
+      { text: '' },
+      { text: '   ' },
+      { text: ' leading space' },
+      { text: 'trailing space ' },
+      { text: '\nleading newline' },
+      { text: 'trailing newline\n' },
+      { text: 'x'.repeat(2001) },
+      { privateEmail: 'not-allowed@example.test' },
+    ];
+    for (const fields of invalidMessages) {
+      await expectDenied(
+        await createMessage(
+          studentA.token,
+          acceptedRequestId,
+          `invalid-${crypto.randomUUID()}`,
+          fields,
+        ),
+        'Invalid conversation message',
+      );
+    }
+    await expectDenied(
+      await createMessage(
+        studentA.token,
+        acceptedRequestId,
+        `client-time-${crypto.randomUUID()}`,
+        { createdAt: new Date() },
+        { timestamps: false },
+      ),
+      'Client-supplied message timestamp',
+    );
+    await expectDenied(
+      await createMessage(
+        studentC.token,
+        acceptedRequestId,
+        `outsider-${crypto.randomUUID()}`,
+        { senderUid: studentC.uid },
+      ),
+      'Non-participant message creation',
+    );
+    await expectDenied(
+      await createMessage(
+        null,
+        acceptedRequestId,
+        `anonymous-${crypto.randomUUID()}`,
+      ),
+      'Anonymous message creation',
+    );
+  });
+
+  await check('messages and conversations cannot be updated or deleted by clients', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          `conversations/${acceptedRequestId}/messages`,
+          messageId,
+          { text: 'Changed message.' },
+        ),
+      ]),
+      'Message update',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        deleteWrite(`conversations/${acceptedRequestId}/messages`, messageId),
+      ]),
+      'Message deletion',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('conversations', acceptedRequestId, {
+          participantUids: [studentA.uid, studentC.uid],
+        }),
+      ]),
+      'Conversation update',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        deleteWrite('conversations', acceptedRequestId),
+      ]),
+      'Conversation deletion',
+    );
+  });
+}
+
+async function scheduledSessionTests(
+  studentA,
+  studentB,
+  studentC,
+  acceptedRequestId,
+) {
+  const participants = [studentA.uid, studentB.uid];
+
+  async function createLinkedRequest(requestId, status = 'pending') {
+    const response = await commit(studentA.token, [
+      updateWrite(
+        'swapRequests',
+        requestId,
+        {
+          senderUid: studentA.uid,
+          receiverUid: studentB.uid,
+          offeredSkill: 'Dart',
+          requestedSkill: 'Design',
+          offeredSkillKey: 'dart',
+          requestedSkillKey: 'design',
+          status: 'pending',
+        },
+        {
+          transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+    assert.equal(response.status, 200, JSON.stringify(await responseJson(response)));
+    if (status === 'rejected') {
+      const rejected = await commit(studentB.token, [
+        updateWrite(
+          'swapRequests',
+          requestId,
+          { status: 'rejected' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]);
+      assert.equal(rejected.status, 200, JSON.stringify(await responseJson(rejected)));
+    }
+  }
+
+  async function createSession(
+    token,
+    requestId,
+    sessionId,
+    fields = {},
+    { timestamps = true } = {},
+  ) {
+    return commit(token, [
+      updateWrite(
+        'scheduledSessions',
+        sessionId,
+        {
+          requestId,
+          participantUids: participants,
+          proposedByUid: studentA.uid,
+          startsAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+          durationMinutes: 60,
+          status: 'pending',
+          ...fields,
+        },
+        {
+          ...(timestamps
+            ? {
+                transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+              }
+            : {}),
+          precondition: { exists: false },
+        },
+      ),
+    ]);
+  }
+
+  await check('only accepted request participants can create valid sessions', async () => {
+    const pendingRequestId = `session-pending-${crypto.randomUUID()}`;
+    const rejectedRequestId = `session-rejected-${crypto.randomUUID()}`;
+    await createLinkedRequest(pendingRequestId);
+    await createLinkedRequest(rejectedRequestId, 'rejected');
+
+    await expectDenied(
+      await createSession(
+        studentA.token,
+        pendingRequestId,
+        `session-${crypto.randomUUID()}`,
+      ),
+      'Pending request session',
+    );
+    await expectDenied(
+      await createSession(
+        studentA.token,
+        rejectedRequestId,
+        `session-${crypto.randomUUID()}`,
+      ),
+      'Rejected request session',
+    );
+    await expectDenied(
+      await createSession(
+        studentC.token,
+        acceptedRequestId,
+        `session-${crypto.randomUUID()}`,
+      ),
+      'Non-participant session creation',
+    );
+    await expectDenied(
+      await createSession(
+        studentA.token,
+        acceptedRequestId,
+        `session-${crypto.randomUUID()}`,
+        { proposedByUid: studentB.uid },
+      ),
+      'Spoofed session proposer',
+    );
+  });
+
+  await check('session creation validates request linkage, participants, time, and fields', async () => {
+    const invalidCases = [
+      { participantUids: [studentA.uid, studentC.uid] },
+      { participantUids: [studentA.uid] },
+      { requestId: `missing-${crypto.randomUUID()}` },
+      { startsAt: new Date(Date.now() - 60 * 1000) },
+      { durationMinutes: 0 },
+      { durationMinutes: 241 },
+      { notes: 'x'.repeat(501) },
+      { status: 'accepted' },
+      { privateEmail: 'not-allowed@example.test' },
+      { rescheduledFromSessionId: 'missing-session' },
+    ];
+    for (const fields of invalidCases) {
+      await expectDenied(
+        await createSession(
+          studentA.token,
+          acceptedRequestId,
+          `invalid-session-${crypto.randomUUID()}`,
+          fields,
+        ),
+        'Invalid scheduled session',
+      );
+    }
+    await expectDenied(
+      await createSession(
+        studentA.token,
+        acceptedRequestId,
+        `client-time-${crypto.randomUUID()}`,
+        {},
+        { timestamps: false },
+      ),
+      'Client-supplied session timestamps',
+    );
+    await expectDenied(
+      await createSession(
+        null,
+        acceptedRequestId,
+        `anonymous-session-${crypto.randomUUID()}`,
+      ),
+      'Anonymous session creation',
+    );
+  });
+
+  const originalSessionId = `accepted-session-${crypto.randomUUID()}`;
+  await check('participants can read sessions using participant-filtered queries', async () => {
+    const created = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      originalSessionId,
+    );
+    assert.equal(created.status, 200, JSON.stringify(await responseJson(created)));
+
+    for (const user of [studentA, studentB]) {
+      assert.equal(
+        (
+          await getDocument('scheduledSessions', originalSessionId, user.token)
+        ).status,
+        200,
+      );
+      const filtered = await queryArrayContainsDocuments(
+        'scheduledSessions',
+        'participantUids',
+        user.uid,
+        user.token,
+      );
+      assert.equal(filtered.status, 200, await filtered.text());
+    }
+    await expectDenied(
+      await getDocument('scheduledSessions', originalSessionId, studentC.token),
+      'Non-participant session read',
+    );
+    await expectDenied(
+      await getDocument('scheduledSessions', originalSessionId),
+      'Anonymous session read',
+    );
+    const unrestricted = await fetch(`${firestoreBase}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${studentA.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'scheduledSessions' }],
+        },
+      }),
+    });
+    await expectDenied(unrestricted, 'Unrestricted session query');
+  });
+
+  await check('only the non-proposer can accept, and pending proposals can be declined', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'scheduledSessions',
+          originalSessionId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Proposer accepting own session',
+    );
+
+    const accepted = await commit(studentB.token, [
+      updateWrite(
+        'scheduledSessions',
+        originalSessionId,
+        { status: 'accepted' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(accepted.status, 200, JSON.stringify(await responseJson(accepted)));
+
+    const declineId = `declined-session-${crypto.randomUUID()}`;
+    const pending = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      declineId,
+    );
+    assert.equal(pending.status, 200, JSON.stringify(await responseJson(pending)));
+    const declined = await commit(studentB.token, [
+      updateWrite(
+        'scheduledSessions',
+        declineId,
+        { status: 'declined' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(declined.status, 200, JSON.stringify(await responseJson(declined)));
+  });
+
+  await check('rescheduling keeps the accepted slot until the replacement is accepted atomically', async () => {
+    const replacementId = `replacement-session-${crypto.randomUUID()}`;
+    const created = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      replacementId,
+      { rescheduledFromSessionId: originalSessionId },
+    );
+    assert.equal(created.status, 200, JSON.stringify(await responseJson(created)));
+
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'scheduledSessions',
+          replacementId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Replacement accepted without cancelling old slot',
+    );
+    const unchangedOriginal = await responseJson(
+      await getDocument('scheduledSessions', originalSessionId, studentA.token),
+    );
+    assert.equal(unchangedOriginal.fields.status.stringValue, 'accepted');
+
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'scheduledSessions',
+          originalSessionId,
+          { status: 'cancelled' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+        updateWrite(
+          'scheduledSessions',
+          replacementId,
+          {
+            status: 'accepted',
+            participantUids: [studentA.uid, studentC.uid],
+          },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Invalid replacement write rolls back old-session cancellation',
+    );
+    const unchangedAfterInvalidReplacement = await responseJson(
+      await getDocument('scheduledSessions', originalSessionId, studentA.token),
+    );
+    assert.equal(
+      unchangedAfterInvalidReplacement.fields.status.stringValue,
+      'accepted',
+    );
+
+    const replaced = await commit(studentB.token, [
+      updateWrite(
+        'scheduledSessions',
+        originalSessionId,
+        { status: 'cancelled' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+      updateWrite(
+        'scheduledSessions',
+        replacementId,
+        { status: 'accepted' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(replaced.status, 200, JSON.stringify(await responseJson(replaced)));
+    const previous = await responseJson(
+      await getDocument('scheduledSessions', originalSessionId, studentA.token),
+    );
+    const replacement = await responseJson(
+      await getDocument('scheduledSessions', replacementId, studentB.token),
+    );
+    assert.equal(previous.fields.status.stringValue, 'cancelled');
+    assert.equal(replacement.fields.status.stringValue, 'accepted');
+  });
+
+  await check('only participants can cancel accepted sessions; session data is immutable and undeletable', async () => {
+    const sessionId = `cancellable-session-${crypto.randomUUID()}`;
+    const created = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      sessionId,
+    );
+    assert.equal(created.status, 200, JSON.stringify(await responseJson(created)));
+    const accepted = await commit(studentB.token, [
+      updateWrite(
+        'scheduledSessions',
+        sessionId,
+        { status: 'accepted' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(accepted.status, 200, JSON.stringify(await responseJson(accepted)));
+
+    await expectDenied(
+      await commit(studentC.token, [
+        updateWrite(
+          'scheduledSessions',
+          sessionId,
+          { status: 'cancelled' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Non-participant cancellation',
+    );
+    const cancelled = await commit(studentA.token, [
+      updateWrite(
+        'scheduledSessions',
+        sessionId,
+        { status: 'cancelled' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(cancelled.status, 200, JSON.stringify(await responseJson(cancelled)));
+
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('scheduledSessions', sessionId, {
+          participantUids: [studentA.uid, studentC.uid],
+        }),
+      ]),
+      'Session participant mutation',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'scheduledSessions',
+          sessionId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Cancelled session cannot be re-accepted',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        deleteWrite('scheduledSessions', sessionId),
+      ]),
+      'Session deletion',
+    );
+  });
+
+  await check('invalid session status transitions and immutable-field changes are denied', async () => {
+    const pendingId = `invalid-pending-transition-${crypto.randomUUID()}`;
+    const pending = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      pendingId,
+    );
+    assert.equal(pending.status, 200, JSON.stringify(await responseJson(pending)));
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'scheduledSessions',
+          pendingId,
+          { status: 'cancelled' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Pending session cannot be cancelled',
+    );
+
+    const declinedId = `invalid-declined-transition-${crypto.randomUUID()}`;
+    const declinedCreate = await createSession(
+      studentA.token,
+      acceptedRequestId,
+      declinedId,
+    );
+    assert.equal(
+      declinedCreate.status,
+      200,
+      JSON.stringify(await responseJson(declinedCreate)),
+    );
+    const decline = await commit(studentB.token, [
+      updateWrite(
+        'scheduledSessions',
+        declinedId,
+        { status: 'declined' },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(decline.status, 200, JSON.stringify(await responseJson(decline)));
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'scheduledSessions',
+          declinedId,
+          { status: 'accepted' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Declined session cannot be re-accepted',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'scheduledSessions',
+          declinedId,
+          { status: 'cancelled' },
+          { transforms: serverTimestampTransforms('updatedAt') },
+        ),
+      ]),
+      'Declined session cannot be cancelled',
+    );
+
+    const immutableFields = [
+      { requestId: `other-${crypto.randomUUID()}` },
+      { proposedByUid: studentB.uid },
+      { participantUids: [studentA.uid, studentC.uid] },
+      { startsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000) },
+      { durationMinutes: 90 },
+      { notes: 'Changed after proposal.' },
+      { rescheduledFromSessionId: `other-${crypto.randomUUID()}` },
+    ];
+    for (const [index, fields] of immutableFields.entries()) {
+      const sessionId = `immutable-session-${index}-${crypto.randomUUID()}`;
+      const created = await createSession(
+        studentA.token,
+        acceptedRequestId,
+        sessionId,
+      );
+      assert.equal(created.status, 200, JSON.stringify(await responseJson(created)));
+      await expectDenied(
+        await commit(studentB.token, [
+          updateWrite(
+            'scheduledSessions',
+            sessionId,
+            { ...fields, status: 'accepted' },
+            { transforms: serverTimestampTransforms('updatedAt') },
+          ),
+        ]),
+        `Immutable session field mutation ${index}`,
+      );
+    }
+  });
+}
+
+async function storageRequest(path, { token, method = 'GET', body, contentType } = {}) {
+  const url =
+    `${storageBase}/b/${storageBucket}/o/${encodeURIComponent(path)}` +
+    (method === 'GET' ? '?alt=media' : '');
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (contentType) headers['Content-Type'] = contentType;
+  return fetch(url, { method, headers, body });
+}
+
+async function uploadStorageObject(path, token, body, contentType) {
+  return fetch(
+    `${storageBase}/b/${storageBucket}/o?uploadType=media&name=${encodeURIComponent(path)}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': contentType,
+      },
+      body,
+    },
+  );
+}
+
+async function storageTests(studentA, studentB) {
+  const photoPath = `profile_photos/${studentA.uid}/avatar`;
+  const smallImage = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=',
+    'base64',
+  );
+
+  await check('owner can upload their profile photo', async () => {
+    const response = await uploadStorageObject(
+      photoPath,
+      studentA.token,
+      smallImage,
+      'image/png',
+    );
+    assert.ok(response.status === 200 || response.status === 201);
+  });
+
+  await check('another authenticated student can read profile photos', async () => {
+    const response = await storageRequest(photoPath, { token: studentB.token });
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), smallImage);
+  });
+
+  await check('unauthenticated users cannot read profile photos', async () => {
+    const response = await storageRequest(photoPath);
+    await expectDenied(response, 'Anonymous photo read');
+  });
+
+  await check('students cannot upload or delete another profile photo', async () => {
+    const upload = await uploadStorageObject(
+      photoPath,
+      studentB.token,
+      smallImage,
+      'image/png',
+    );
+    await expectDenied(upload, 'Foreign photo upload');
+
+    const deletion = await storageRequest(photoPath, {
+      token: studentB.token,
+      method: 'DELETE',
+    });
+    await expectDenied(deletion, 'Foreign photo deletion');
+  });
+
+  await check('Storage rejects non-image and oversized uploads', async () => {
+    const wrongType = await uploadStorageObject(
+      `profile_photos/${studentB.uid}/avatar`,
+      studentB.token,
+      Buffer.from('not an image'),
+      'text/plain',
+    );
+    await expectDenied(wrongType, 'Non-image upload');
+
+    const oversized = await uploadStorageObject(
+      `profile_photos/${studentB.uid}/avatar`,
+      studentB.token,
+      Buffer.alloc(5 * 1024 * 1024 + 1),
+      'image/png',
+    );
+    await expectDenied(oversized, 'Oversized photo upload');
+  });
+
+  await check('owner can delete their own profile photo', async () => {
+    const response = await storageRequest(photoPath, {
+      token: studentA.token,
+      method: 'DELETE',
+    });
+    assert.ok(response.status === 200 || response.status === 204);
+  });
+}
+
+async function unverifiedAccessTests(user, verifiedPeer, acceptedRequestId) {
+  const messageId = `unverified-probe-${crypto.randomUUID()}`;
+  const sessionId = `unverified-probe-${crypto.randomUUID()}`;
+  const conversationId = `unverified-probe-${crypto.randomUUID()}`;
+  const requestId = `unverified-probe-${crypto.randomUUID()}`;
+  const photoPath = `profile_photos/${user.uid}/avatar`;
+  const probe = Buffer.from('probe');
+
+  const seedPhoto = await uploadStorageObject(photoPath, user.token, probe, 'image/png');
+  assert.ok(seedPhoto.status === 200 || seedPhoto.status === 201, await seedPhoto.text());
+
+  const seedMessage = await commit(user.token, [
+    updateWrite(
+      `conversations/${acceptedRequestId}/messages`,
+      messageId,
+      { senderUid: user.uid, text: 'Seed message.' },
+      {
+        transforms: serverTimestampTransforms('createdAt'),
+        precondition: { exists: false },
+      },
+    ),
+  ]);
+  assert.equal(seedMessage.status, 200, await seedMessage.text());
+
+  const seedSession = await commit(user.token, [
+    updateWrite(
+      'scheduledSessions',
+      sessionId,
+      {
+        requestId: acceptedRequestId,
+        participantUids: [user.uid, verifiedPeer.uid],
+        proposedByUid: user.uid,
+        startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        durationMinutes: 60,
+        status: 'pending',
+      },
+      {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      },
+    ),
+  ]);
+  assert.equal(seedSession.status, 200, await seedSession.text());
+
+  await setEmailVerified(user, false);
+
+  await check('unverified account is denied direct reads and lists on every protected Firestore path', async () => {
+    for (const [collection, id] of [
+      ['publicProfiles', user.uid],
+      ['users', user.uid],
+      ['swapRequests', acceptedRequestId],
+      ['conversations', acceptedRequestId],
+      ['scheduledSessions', sessionId],
+    ]) {
+      await expectDenied(await getDocument(collection, id, user.token), `${collection} get`);
+      await expectDenied(await queryDocuments(collection, 'uid', user.uid, user.token), `${collection} list`);
+    }
+    await expectDenied(
+      await getDocument(
+        `conversations/${acceptedRequestId}/messages`,
+        messageId,
+        user.token,
+      ),
+      'messages get',
+    );
+    await expectDenied(
+      await querySubcollection(`conversations/${acceptedRequestId}`, 'messages', user.token),
+      'messages list',
+    );
+  });
+
+  await check('unverified account is denied direct creates, updates, and deletes on every protected Firestore path', async () => {
+    const profile = profileFields();
+    const writeCases = [
+      ['publicProfiles', user.uid, profile],
+      ['users', user.uid, { email: 'unverified@example.test' }],
+      ['swapRequests', requestId, {
+        senderUid: user.uid,
+        receiverUid: verifiedPeer.uid,
+        offeredSkill: 'Dart',
+        requestedSkill: 'Design',
+        offeredSkillKey: 'dart',
+        requestedSkillKey: 'design',
+        status: 'pending',
+      }],
+      ['conversations', conversationId, {
+        requestId: conversationId,
+        participantUids: [user.uid, verifiedPeer.uid],
+      }],
+      [`conversations/${acceptedRequestId}/messages`, `create-${messageId}`, {
+        senderUid: user.uid,
+        text: 'Denied message.',
+      }],
+      ['scheduledSessions', `create-${sessionId}`, {
+        requestId: acceptedRequestId,
+        participantUids: [user.uid, verifiedPeer.uid],
+        proposedByUid: user.uid,
+        startsAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        durationMinutes: 60,
+        status: 'pending',
+      }],
+    ];
+    for (const [collection, id, fields] of writeCases) {
+      await expectDenied(
+        await commit(user.token, [updateWrite(collection, id, fields, {
+          transforms: serverTimestampTransforms(
+            ...(collection === 'publicProfiles' ? ['createdAt'] : []),
+            ...(collection.includes('messages') ? ['createdAt'] : ['createdAt', 'updatedAt']),
+          ),
+          precondition: { exists: false },
+        })]),
+        `${collection} create`,
+      );
+    }
+
+    for (const [collection, id, fields] of [
+      ['publicProfiles', user.uid, { displayName: 'Blocked' }],
+      ['users', user.uid, { email: 'blocked@example.test' }],
+      ['swapRequests', acceptedRequestId, { status: 'rejected' }],
+      ['conversations', acceptedRequestId, { updatedAt: new Date() }],
+      [`conversations/${acceptedRequestId}/messages`, messageId, { text: 'Blocked' }],
+      ['scheduledSessions', sessionId, { status: 'declined' }],
+    ]) {
+      await expectDenied(
+        await commit(user.token, [updateWrite(collection, id, fields, {
+          transforms: serverTimestampTransforms('updatedAt'),
+        })]),
+        `${collection} update`,
+      );
+    }
+
+    for (const [collection, id] of [
+      ['publicProfiles', user.uid],
+      ['users', user.uid],
+      ['swapRequests', acceptedRequestId],
+      ['conversations', acceptedRequestId],
+      [`conversations/${acceptedRequestId}/messages`, messageId],
+      ['scheduledSessions', sessionId],
+    ]) {
+      await expectDenied(
+        await commit(user.token, [deleteWrite(collection, id)]),
+        `${collection} delete`,
+      );
+    }
+  });
+
+  await check('unverified account is denied profile photo read and all writes', async () => {
+    await expectDenied(await storageRequest(photoPath, { token: user.token }), 'photo read');
+    await expectDenied(await uploadStorageObject(photoPath, user.token, probe, 'image/png'), 'photo create');
+    await expectDenied(await uploadStorageObject(photoPath, user.token, probe, 'image/png'), 'photo update');
+    await expectDenied(await storageRequest(photoPath, { token: user.token, method: 'DELETE' }), 'photo delete');
+  });
+
+  await setEmailVerified(user, true);
+  await check('verified account retains owner and participant access after re-verification', async () => {
+    assert.equal((await getDocument('publicProfiles', user.uid, user.token)).status, 200);
+    assert.equal((await getDocument('conversations', acceptedRequestId, user.token)).status, 200);
+    assert.equal((await getDocument('conversations/' + acceptedRequestId + '/messages', messageId, user.token)).status, 200);
+    const update = await commit(user.token, [
+      updateWrite('publicProfiles', user.uid, { displayName: 'Still verified' }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+    assert.equal(update.status, 200, await update.text());
+  });
+}
+
+const studentA = await createUser();
+const studentB = await createUser();
+const studentC = await createUser();
+await firestoreTests(studentA, studentB, studentC);
+const acceptedRequestId = await swapRequestTests(studentA, studentB, studentC);
+await chatTests(studentA, studentB, studentC, acceptedRequestId);
+await scheduledSessionTests(studentA, studentB, studentC, acceptedRequestId);
+await storageTests(studentA, studentB);
+await unverifiedAccessTests(studentA, studentB, acceptedRequestId);
+console.log(`Passed ${passed} Firebase Emulator checks.`);

@@ -32,11 +32,7 @@ class StudentCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           // Navigation: Opens Student Profile with arguments
           onTap: () {
-            Navigator.pushNamed(
-              context,
-              '/student-detail',
-              arguments: student,
-            );
+            Navigator.pushNamed(context, '/student-detail', arguments: student);
           },
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -91,7 +87,9 @@ class StudentCard extends StatelessWidget {
                           ),
                           child: Icon(
                             isFavorite ? Icons.favorite : Icons.favorite_border,
-                            color: isFavorite ? Colors.redAccent : AppColors.textMuted,
+                            color: isFavorite
+                                ? Colors.redAccent
+                                : AppColors.textMuted,
                             size: 18,
                           ),
                         ),
@@ -99,7 +97,10 @@ class StudentCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     // Rating Badge (Container + Row + Icon + Text)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.accentGold.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),

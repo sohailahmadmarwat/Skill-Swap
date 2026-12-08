@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/user_session.dart';
+import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
 import 'user_avatar.dart';
 
@@ -113,10 +115,10 @@ class AppDrawer extends StatelessWidget {
                   context: context,
                   icon: Icons.swap_horiz,
                   title: 'My Requests',
-                  isSelected: currentRoute == '/request',
+                  isSelected: currentRoute == '/swap-requests',
                   onTap: () {
                     Navigator.pop(context);
-                    Navigator.pushNamed(context, '/request');
+                    Navigator.pushNamed(context, '/swap-requests');
                   },
                 ),
                 _buildDrawerItem(
@@ -128,6 +130,16 @@ class AppDrawer extends StatelessWidget {
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.pushNamed(context, '/messages');
+                  },
+                ),
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.event_available_outlined,
+                  title: 'Sessions',
+                  isSelected: currentRoute == '/schedule',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/schedule');
                   },
                 ),
                 _buildDrawerItem(
@@ -163,8 +175,7 @@ class AppDrawer extends StatelessWidget {
                   title: 'Log Out',
                   isDestructive: true,
                   onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushReplacementNamed(context, '/login');
+                    _signOut(context);
                   },
                 ),
               ],
@@ -217,6 +228,30 @@ class AppDrawer extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    Navigator.pop(context);
+    try {
+      await FirebaseAuthService().signOut();
+      UserSession.clear();
+      if (!context.mounted) return;
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    } on FirebaseAuthException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message ?? 'Could not sign out (${error.code}).'),
+        ),
+      );
+    } on FirebaseException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message ?? 'Could not sign out (${error.code}).'),
+        ),
+      );
+    }
   }
 
   // Helper widget function for each Drawer ListTile
