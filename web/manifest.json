@@ -1,11 +1,11 @@
 {
-    "name": "skill_swap",
-    "short_name": "skill_swap",
+    "name": "SkillSwap",
+    "short_name": "SkillSwap",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0B0A1F",
+    "theme_color": "#6C4DFF",
+    "description": "Peer-to-peer skill exchange platform for students.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

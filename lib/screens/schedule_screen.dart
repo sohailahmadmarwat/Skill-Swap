@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/scheduled_session.dart';
+import '../models/session_rating.dart';
 import '../models/student.dart';
 import '../models/swap_request.dart';
 import '../models/user_session.dart';
@@ -9,6 +12,7 @@ import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 import '../utils/local_time_resolution.dart';
 import '../widgets/user_avatar.dart';
+import 'rating_screen.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key, this.requestId, this.firestoreService});
@@ -24,6 +28,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   late final CloudFirestoreService _service =
       widget.firestoreService ?? CloudFirestoreService();
   final Map<String, Future<Student?>> _profileFutures = {};
+  final Map<String, SessionRating> _myRatingsBySessionId = {};
+  StreamSubscription<List<SessionRating>>? _ratingsSubscription;
   Stream<List<ScheduledSession>>? _sessionsStream;
   Future<SwapRequest>? _requestFuture;
   Object? _streamCreationError;
@@ -32,9 +38,34 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   void initState() {
     super.initState();
     _watchSessions();
+    _watchMyRatings();
     final requestId = widget.requestId;
     if (requestId != null) {
       _requestFuture = _service.getAcceptedSwapRequestForScheduling(requestId);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_ratingsSubscription?.cancel());
+    super.dispose();
+  }
+
+  void _watchMyRatings() {
+    unawaited(_ratingsSubscription?.cancel());
+    try {
+      _ratingsSubscription = _service.watchMySubmittedRatings().listen((
+        ratings,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _myRatingsBySessionId
+            ..clear()
+            ..addEntries(ratings.map((item) => MapEntry(item.sessionId, item)));
+        });
+      }, onError: (_) {});
+    } catch (_) {
+      // Optional rating stream may not be available in isolated unit mocks.
     }
   }
 
@@ -105,12 +136,21 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return 'Could not update the session. Please retry.';
   }
 
+  Future<void> _openRating(ScheduledSession session, Student? peer) async {
+    await Navigator.pushNamed<bool>(
+      context,
+      '/rating',
+      arguments: RatingScreenArgs(session: session, peer: peer),
+    );
+  }
+
   Future<void> _showSessionDetails(ScheduledSession session) async {
     final uid = _service.currentUserUid;
     if (uid == null || !session.participantUids.contains(uid)) return;
     final otherUid = session.participantUids.firstWhere(
       (value) => value != uid,
     );
+    final otherProfileFuture = _profileFor(otherUid);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -118,7 +158,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       builder: (context) => _SessionDetailsSheet(
         session: session,
         currentUid: uid,
-        otherProfile: _profileFor(otherUid),
+        otherProfile: otherProfileFuture,
+        existingRating: _myRatingsBySessionId[session.id],
         onAction: (action) => _changeSessionStatus(session, action),
         onReschedule: () {
           Navigator.pop(context);
@@ -126,6 +167,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             requestId: session.requestId,
             rescheduledFromSessionId: session.id,
           );
+        },
+        onRate: (peer) {
+          Navigator.pop(context);
+          _openRating(session, peer);
         },
       ),
     );
@@ -149,19 +194,33 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     required IconData icon,
     required String message,
     VoidCallback? onRetry,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) => Center(
     child: Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: AppColors.textMuted, size: 40),
+          Icon(icon, color: AppColors.textMuted, size: 42),
           const SizedBox(height: 12),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary),
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 14.5,
+              height: 1.4,
+            ),
           ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: onAction,
+              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+              label: Text(actionLabel),
+            ),
+          ],
           if (onRetry != null) ...[
             const SizedBox(height: 12),
             TextButton.icon(
@@ -256,6 +315,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             icon: Icons.event_available_outlined,
             message:
                 'No sessions yet. Open an accepted request to propose a learning session.',
+            actionLabel: 'Open My Requests',
+            onAction: () => Navigator.pushNamed(context, '/swap-requests'),
           );
         }
 
@@ -431,7 +492,46 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _statusChip(session.status),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _statusChip(session),
+                    if (_myRatingsBySessionId[session.id] != null) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.star_rounded,
+                            color: AppColors.accentGold,
+                            size: 13,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            'Rated ${_myRatingsBySessionId[session.id]!.rating}/5',
+                            style: const TextStyle(
+                              color: AppColors.accentGold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (session.isCompletedAt(
+                      DateTime.now().toUtc(),
+                    )) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Tap to rate',
+                        style: TextStyle(
+                          color: AppColors.accentGold,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),
@@ -440,13 +540,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
-  Widget _statusChip(ScheduledSessionStatus status) {
-    final color = switch (status) {
-      ScheduledSessionStatus.pending => AppColors.accentGold,
-      ScheduledSessionStatus.accepted => AppColors.accentCyan,
-      ScheduledSessionStatus.declined => AppColors.accentPink,
-      ScheduledSessionStatus.cancelled => AppColors.textMuted,
-    };
+  Widget _statusChip(ScheduledSession session) {
+    final isCompleted = session.isCompletedAt(DateTime.now().toUtc());
+    final color = isCompleted
+        ? AppColors.accentGold
+        : switch (session.status) {
+            ScheduledSessionStatus.pending => AppColors.accentGold,
+            ScheduledSessionStatus.accepted => AppColors.accentCyan,
+            ScheduledSessionStatus.declined => AppColors.accentPink,
+            ScheduledSessionStatus.cancelled => AppColors.textMuted,
+          };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -455,7 +558,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Text(
-        _statusLabel(status),
+        isCompleted ? 'Completed' : _statusLabel(session.status),
         style: TextStyle(
           color: color,
           fontSize: 11,
@@ -473,15 +576,19 @@ class _SessionDetailsSheet extends StatefulWidget {
     required this.session,
     required this.currentUid,
     required this.otherProfile,
+    required this.existingRating,
     required this.onAction,
     required this.onReschedule,
+    required this.onRate,
   });
 
   final ScheduledSession session;
   final String currentUid;
   final Future<void> Function(_SessionAction action) onAction;
   final Future<Student?> otherProfile;
+  final SessionRating? existingRating;
   final VoidCallback onReschedule;
+  final ValueChanged<Student?> onRate;
 
   @override
   State<_SessionDetailsSheet> createState() => _SessionDetailsSheetState();
@@ -564,6 +671,11 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
                 ),
                 if (session.notes?.isNotEmpty == true)
                   _detailLine('Notes', session.notes!),
+                if (widget.existingRating != null)
+                  _detailLine(
+                    'Your rating',
+                    '${widget.existingRating!.rating}/5 stars',
+                  ),
                 const SizedBox(height: 12),
                 if (_error != null)
                   Padding(
@@ -573,7 +685,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
                       style: const TextStyle(color: AppColors.accentPink),
                     ),
                   ),
-                _actions(session),
+                _actions(session, snapshot.data),
               ],
             );
           },
@@ -604,7 +716,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     ),
   );
 
-  Widget _actions(ScheduledSession session) {
+  Widget _actions(ScheduledSession session, Student? peer) {
     final isParticipant = session.participantUids.contains(widget.currentUid);
     final canAccept =
         session.status == ScheduledSessionStatus.pending &&
@@ -616,8 +728,10 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
         session.status == ScheduledSessionStatus.accepted &&
         isParticipant &&
         session.startsAt.isAfter(DateTime.now().toUtc());
+    final canRate =
+        isParticipant && session.isCompletedAt(DateTime.now().toUtc());
 
-    if (!canAccept && !canDecline && !canManageAccepted) {
+    if (!canAccept && !canDecline && !canManageAccepted && !canRate) {
       return const SizedBox.shrink();
     }
 
@@ -632,6 +746,19 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (canRate)
+          ElevatedButton.icon(
+            key: const ValueKey('rateSessionButton'),
+            onPressed: () => widget.onRate(peer),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.star_rounded, size: 18),
+            label: Text(
+              widget.existingRating == null ? 'Rate Session' : 'View Rating',
+            ),
+          ),
         if (canManageAccepted)
           OutlinedButton(
             key: const ValueKey('rescheduleSessionButton'),
@@ -922,7 +1049,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
                   key: const ValueKey('sessionTimeOccurrenceDropdown'),
-                  initialValue: _selectedOccurrenceIndex,
+                  value: _selectedOccurrenceIndex,
                   decoration: const InputDecoration(
                     labelText: 'Time occurrence',
                     border: OutlineInputBorder(),
@@ -975,7 +1102,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               const SizedBox(height: 14),
               DropdownButtonFormField<int>(
                 key: const ValueKey('sessionDurationDropdown'),
-                initialValue: _durationMinutes,
+                value: _durationMinutes,
                 decoration: const InputDecoration(
                   labelText: 'Duration',
                   border: OutlineInputBorder(),

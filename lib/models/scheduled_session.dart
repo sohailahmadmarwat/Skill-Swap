@@ -33,6 +33,11 @@ class ScheduledSession {
   final DateTime updatedAt;
   final String? rescheduledFromSessionId;
 
+  DateTime get endsAt => startsAt.add(Duration(minutes: durationMinutes));
+
+  bool isCompletedAt(DateTime nowUtc) =>
+      status == ScheduledSessionStatus.accepted && !endsAt.isAfter(nowUtc);
+
   factory ScheduledSession.fromFirestore(String id, Map<String, dynamic> data) {
     String readString(String key, {int maxLength = 1500}) {
       final value = data[key];

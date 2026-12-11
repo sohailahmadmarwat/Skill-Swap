@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import '../models/conversation.dart';
 import '../models/message.dart';
 import '../models/scheduled_session.dart';
+import '../models/security_report.dart';
+import '../models/session_rating.dart';
 import '../models/student.dart';
 import '../models/swap_request.dart';
 import '../utils/skill_names.dart';
@@ -70,6 +72,21 @@ class CloudFirestoreService {
 
   CollectionReference<Map<String, dynamic>> get _scheduledSessions =>
       _firestore.collection('scheduledSessions');
+
+  CollectionReference<Map<String, dynamic>> get _sessionRatings =>
+      _firestore.collection('sessionRatings');
+
+  CollectionReference<Map<String, dynamic>> get _admins =>
+      _firestore.collection('admins');
+
+  CollectionReference<Map<String, dynamic>> get _suspendedUsers =>
+      _firestore.collection('suspendedUsers');
+
+  CollectionReference<Map<String, dynamic>> get _reports =>
+      _firestore.collection('reports');
+
+  CollectionReference<Map<String, dynamic>> get _auditLogs =>
+      _firestore.collection('auditLogs');
 
   String newScheduledSessionOperationId() => _scheduledSessions.doc().id;
 
@@ -978,5 +995,402 @@ class CloudFirestoreService {
       ...profile.toFirestore(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<String> submitSessionRating({
+    required String sessionId,
+    required int rating,
+    String? comment,
+  }) async {
+    final uid = _requireAuthenticatedUid();
+    final validatedSessionId = _validatedDocumentId(sessionId, 'sessionId');
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(validatedSessionId)) {
+      throw ArgumentError.value(
+        sessionId,
+        'sessionId',
+        'Must be a valid scheduled session ID.',
+      );
+    }
+    if (rating < SessionRating.minRating || rating > SessionRating.maxRating) {
+      throw ArgumentError.value(
+        rating,
+        'rating',
+        'Rating must be between ${SessionRating.minRating} and '
+            '${SessionRating.maxRating}.',
+      );
+    }
+    final cleanComment = comment?.trim();
+    if (cleanComment != null &&
+        cleanComment.length > SessionRating.maxCommentLength) {
+      throw ArgumentError.value(
+        comment,
+        'comment',
+        'Feedback must be ${SessionRating.maxCommentLength} characters or fewer.',
+      );
+    }
+
+    final sessionDocument = _scheduledSessions.doc(validatedSessionId);
+    final ratingId = SessionRating.documentId(validatedSessionId, uid);
+    final ratingDocument = _sessionRatings.doc(ratingId);
+
+    await _firestore.runTransaction<void>((transaction) async {
+      final sessionSnapshot = await transaction.get(sessionDocument);
+      final sessionData = sessionSnapshot.data();
+      if (!sessionSnapshot.exists || sessionData == null) {
+        throw StateError('The scheduled session does not exist.');
+      }
+      final session = ScheduledSession.fromFirestore(
+        sessionSnapshot.id,
+        sessionData,
+      );
+      if (!session.participantUids.contains(uid)) {
+        throw StateError('Only session participants can rate this session.');
+      }
+      if (session.status != ScheduledSessionStatus.accepted) {
+        throw StateError('Only accepted sessions can be rated.');
+      }
+      if (!session.isCompletedAt(DateTime.now().toUtc())) {
+        throw StateError(
+          'You can rate this session after its scheduled end time.',
+        );
+      }
+
+      final existingRating = await transaction.get(ratingDocument);
+      if (existingRating.exists) {
+        throw StateError('You have already rated this session.');
+      }
+
+      final revieweeUid = session.participantUids.firstWhere(
+        (participant) => participant != uid,
+      );
+
+      transaction.set(ratingDocument, {
+        'sessionId': session.id,
+        'requestId': session.requestId,
+        'reviewerUid': uid,
+        'revieweeUid': revieweeUid,
+        'rating': rating,
+        if (cleanComment != null && cleanComment.isNotEmpty)
+          'comment': cleanComment,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    return ratingId;
+  }
+
+  Future<SessionRating?> getSessionRating({
+    required String sessionId,
+    String? reviewerUid,
+  }) async {
+    final currentUid = _requireAuthenticatedUid();
+    final validatedSessionId = _validatedDocumentId(sessionId, 'sessionId');
+    final targetReviewer = reviewerUid ?? currentUid;
+    final ratingId = SessionRating.documentId(
+      validatedSessionId,
+      targetReviewer,
+    );
+    final snapshot = await _sessionRatings.doc(ratingId).get();
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) return null;
+    return SessionRating.fromFirestore(snapshot.id, data);
+  }
+
+  Stream<List<SessionRating>> _watchSessionRatings(
+    Query<Map<String, dynamic>> query,
+  ) => query.snapshots().map((snapshot) {
+    final ratings = snapshot.docs
+        .map((doc) => SessionRating.fromFirestore(doc.id, doc.data()))
+        .toList();
+    ratings.sort(
+      (first, second) => second.createdAt.compareTo(first.createdAt),
+    );
+    return List<SessionRating>.unmodifiable(ratings);
+  });
+
+  Stream<List<SessionRating>> watchRatingsForStudent(String uid) {
+    _requireAuthenticatedUid();
+    final cleanUid = _validatedDocumentId(uid, 'uid');
+    return _watchSessionRatings(
+      _sessionRatings.where('revieweeUid', isEqualTo: cleanUid),
+    );
+  }
+
+  Stream<List<SessionRating>> watchMySubmittedRatings() {
+    final uid = _requireAuthenticatedUid();
+    return _watchSessionRatings(
+      _sessionRatings.where('reviewerUid', isEqualTo: uid),
+    );
+  }
+
+  Future<bool> isCurrentUserAdmin() async {
+    final user = _auth.currentUser;
+    if (user == null || !user.emailVerified) return false;
+    try {
+      final tokenResult = await user.getIdTokenResult();
+      if (tokenResult.claims?['admin'] == true) return true;
+    } catch (_) {
+      // Fall back to server-only admins/{uid} document check.
+    }
+    try {
+      final doc = await _admins.doc(user.uid).get();
+      return doc.exists;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<UserSuspension?> getCurrentUserSuspension() async {
+    final user = _auth.currentUser;
+    if (user == null || !user.emailVerified) return null;
+    try {
+      final doc = await _suspendedUsers.doc(user.uid).get();
+      final data = doc.data();
+      if (!doc.exists || data == null) return null;
+      return UserSuspension.fromFirestore(doc.id, data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> submitSecurityReport({
+    required String targetUid,
+    required SecurityReportCategory category,
+    required String reason,
+  }) async {
+    final uid = _requireAuthenticatedUid();
+    final cleanTargetUid = _validatedDocumentId(targetUid, 'targetUid');
+    if (cleanTargetUid == uid) {
+      throw ArgumentError.value(
+        targetUid,
+        'targetUid',
+        'You cannot report yourself.',
+      );
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty ||
+        cleanReason.length > SecurityReport.maxReasonLength) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'Please provide a reason between 1 and '
+            '${SecurityReport.maxReasonLength} characters.',
+      );
+    }
+
+    final reportDoc = _reports.doc();
+    await reportDoc.set({
+      'reporterUid': uid,
+      'targetUid': cleanTargetUid,
+      'category': category.wireValue,
+      'reason': cleanReason,
+      'status': SecurityReportStatus.open.name,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return reportDoc.id;
+  }
+
+  Stream<List<SecurityReport>> watchAllReports() {
+    _requireAuthenticatedUid();
+    return _reports.snapshots().map((snapshot) {
+      final reports = snapshot.docs
+          .map((doc) => SecurityReport.fromFirestore(doc.id, doc.data()))
+          .toList();
+      reports.sort(
+        (first, second) => second.createdAt.compareTo(first.createdAt),
+      );
+      return List<SecurityReport>.unmodifiable(reports);
+    });
+  }
+
+  Stream<List<UserSuspension>> watchAllSuspensions() {
+    _requireAuthenticatedUid();
+    return _suspendedUsers.snapshots().map((snapshot) {
+      final suspensions = snapshot.docs
+          .map((doc) => UserSuspension.fromFirestore(doc.id, doc.data()))
+          .toList();
+      suspensions.sort(
+        (first, second) => second.createdAt.compareTo(first.createdAt),
+      );
+      return List<UserSuspension>.unmodifiable(suspensions);
+    });
+  }
+
+  Stream<List<AdminAuditLog>> watchAuditLogs() {
+    _requireAuthenticatedUid();
+    return _auditLogs.snapshots().map((snapshot) {
+      final logs = snapshot.docs
+          .map((doc) => AdminAuditLog.fromFirestore(doc.id, doc.data()))
+          .toList();
+      logs.sort((first, second) => second.createdAt.compareTo(first.createdAt));
+      return List<AdminAuditLog>.unmodifiable(logs);
+    });
+  }
+
+  Stream<List<SessionRating>> watchAllSessionRatings() {
+    _requireAuthenticatedUid();
+    return _watchSessionRatings(_sessionRatings);
+  }
+
+  Stream<List<SwapRequest>> watchAllSwapRequestsForAdmin() {
+    _requireAuthenticatedUid();
+    return _watchRequests(_swapRequests);
+  }
+
+  Stream<List<ScheduledSession>> watchAllScheduledSessionsForAdmin() {
+    _requireAuthenticatedUid();
+    return _scheduledSessions.snapshots().map((snapshot) {
+      final sessions = snapshot.docs
+          .map((doc) => ScheduledSession.fromFirestore(doc.id, doc.data()))
+          .toList();
+      sessions.sort(
+        (first, second) => second.startsAt.compareTo(first.startsAt),
+      );
+      return List<ScheduledSession>.unmodifiable(sessions);
+    });
+  }
+
+  Future<void> suspendUser({
+    required String targetUid,
+    required String reason,
+  }) async {
+    final actorUid = _requireAuthenticatedUid();
+    final cleanTargetUid = _validatedDocumentId(targetUid, 'targetUid');
+    if (cleanTargetUid == actorUid) {
+      throw ArgumentError('Admins cannot suspend their own account.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty ||
+        cleanReason.length > UserSuspension.maxReasonLength) {
+      throw ArgumentError(
+        'Suspension reason must be 1–${UserSuspension.maxReasonLength} characters.',
+      );
+    }
+
+    final batch = _firestore.batch();
+    batch.set(_suspendedUsers.doc(cleanTargetUid), {
+      'reason': cleanReason,
+      'suspendedByUid': actorUid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_auditLogs.doc(), {
+      'actorUid': actorUid,
+      'action': 'suspend_user',
+      'targetId': cleanTargetUid,
+      'details': cleanReason,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> unsuspendUser({
+    required String targetUid,
+    String note = 'Account reinstated by administrator.',
+  }) async {
+    final actorUid = _requireAuthenticatedUid();
+    final cleanTargetUid = _validatedDocumentId(targetUid, 'targetUid');
+    final cleanNote = note.trim().isEmpty
+        ? 'Account reinstated by administrator.'
+        : note.trim();
+
+    final batch = _firestore.batch();
+    batch.delete(_suspendedUsers.doc(cleanTargetUid));
+    batch.set(_auditLogs.doc(), {
+      'actorUid': actorUid,
+      'action': 'unsuspend_user',
+      'targetId': cleanTargetUid,
+      'details': cleanNote.length > AdminAuditLog.maxDetailsLength
+          ? cleanNote.substring(0, AdminAuditLog.maxDetailsLength)
+          : cleanNote,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> updateReportStatus({
+    required String reportId,
+    required SecurityReportStatus status,
+    String? resolutionNote,
+  }) async {
+    final actorUid = _requireAuthenticatedUid();
+    final cleanReportId = _validatedDocumentId(reportId, 'reportId');
+    final cleanNote = resolutionNote?.trim();
+    if (cleanNote != null &&
+        cleanNote.length > SecurityReport.maxResolutionNoteLength) {
+      throw ArgumentError(
+        'Resolution note must be ${SecurityReport.maxResolutionNoteLength} characters or fewer.',
+      );
+    }
+
+    final batch = _firestore.batch();
+    batch.update(_reports.doc(cleanReportId), {
+      'status': status.name,
+      if (cleanNote != null && cleanNote.isNotEmpty)
+        'resolutionNote': cleanNote,
+      'reviewedByUid': actorUid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_auditLogs.doc(), {
+      'actorUid': actorUid,
+      'action': 'report_${status.name}',
+      'targetId': cleanReportId,
+      'details': (cleanNote != null && cleanNote.isNotEmpty)
+          ? cleanNote
+          : 'Marked report as ${status.name}.',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> removeSessionRatingAsAdmin({
+    required String ratingId,
+    required String reason,
+  }) async {
+    final actorUid = _requireAuthenticatedUid();
+    final cleanRatingId = _validatedDocumentId(ratingId, 'ratingId');
+    final cleanReason = reason.trim().isEmpty
+        ? 'Removed violating review.'
+        : reason.trim();
+
+    final batch = _firestore.batch();
+    batch.delete(_sessionRatings.doc(cleanRatingId));
+    batch.set(_auditLogs.doc(), {
+      'actorUid': actorUid,
+      'action': 'remove_rating',
+      'targetId': cleanRatingId,
+      'details': cleanReason.length > AdminAuditLog.maxDetailsLength
+          ? cleanReason.substring(0, AdminAuditLog.maxDetailsLength)
+          : cleanReason,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> removePublicProfileAsAdmin({
+    required String targetUid,
+    required String reason,
+  }) async {
+    final actorUid = _requireAuthenticatedUid();
+    final cleanTargetUid = _validatedDocumentId(targetUid, 'targetUid');
+    if (cleanTargetUid == actorUid) {
+      throw ArgumentError('Admins cannot delete their own profile here.');
+    }
+    final cleanReason = reason.trim().isEmpty
+        ? 'Removed violating public profile.'
+        : reason.trim();
+
+    final batch = _firestore.batch();
+    batch.delete(_publicProfiles.doc(cleanTargetUid));
+    batch.set(_auditLogs.doc(), {
+      'actorUid': actorUid,
+      'action': 'remove_profile',
+      'targetId': cleanTargetUid,
+      'details': cleanReason.length > AdminAuditLog.maxDetailsLength
+          ? cleanReason.substring(0, AdminAuditLog.maxDetailsLength)
+          : cleanReason,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
   }
 }

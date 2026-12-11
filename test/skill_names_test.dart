@@ -14,8 +14,10 @@ void main() {
 
   test('comparison keys ignore capitalization', () {
     expect(skillNameKey('  Java SCRIPT  '), 'java script');
-    expect(cleanSkillName("O'Brien's C++ / UI & UX - (Level 1)"),
-        "O'Brien's C++ / UI & UX - (Level 1)");
+    expect(
+      cleanSkillName("O'Brien's C++ / UI & UX - (Level 1)"),
+      "O'Brien's C++ / UI & UX - (Level 1)",
+    );
     expect(() => cleanSkillName('Café'), throwsFormatException);
     expect(() => cleanSkillName('اردو'), throwsFormatException);
     expect(() => cleanSkillName('Skill_name'), throwsFormatException);

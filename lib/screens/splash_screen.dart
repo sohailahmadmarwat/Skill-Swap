@@ -18,6 +18,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  bool _checkingSession = true;
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +63,10 @@ class _SplashScreenState extends State<SplashScreen> {
       _showRestoreError(error.message);
     } on StateError catch (error) {
       _showRestoreError(error.message.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _checkingSession = false);
+      }
     }
   }
 
@@ -136,13 +142,13 @@ class _SplashScreenState extends State<SplashScreen> {
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'Share Skills  •  Learn Together  •  Grow',
+                                'Teach what you know. Learn what you want — free for every learner.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   color: AppColors.textSecondary,
                                   fontWeight: FontWeight.w500,
-                                  letterSpacing: 0.6,
+                                  height: 1.4,
                                 ),
                               ),
                               const SizedBox(height: 20),
@@ -226,15 +232,37 @@ class _SplashScreenState extends State<SplashScreen> {
                               ),
                               const SizedBox(height: 16),
 
-                              // Loading progress bar (as in Figma)
-                              Container(
-                                width: 70,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  gradient: AppColors.primaryGradient,
-                                  borderRadius: BorderRadius.circular(2),
+                              if (_checkingSession)
+                                const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.accentCyan,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Checking your account...',
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else
+                                Container(
+                                  width: 70,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    gradient: AppColors.primaryGradient,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

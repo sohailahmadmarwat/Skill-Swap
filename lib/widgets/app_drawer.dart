@@ -1,17 +1,53 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+
 import '../models/user_session.dart';
+import '../services/cloud_firestore_services.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
 import 'user_avatar.dart';
 
 // Screen 13 in Mockup: Navigation Drawer / Sidebar
-// Demonstrates: Drawer, ListView, ListTile, CircleAvatar (first-letter fallback),
-// Row, Column, Container, Icons, Buttons, and Navigation.
-class AppDrawer extends StatelessWidget {
+class AppDrawer extends StatefulWidget {
   final String currentRoute;
+  final CloudFirestoreService? firestoreService;
 
-  const AppDrawer({super.key, this.currentRoute = '/home'});
+  const AppDrawer({
+    super.key,
+    this.currentRoute = '/home',
+    this.firestoreService,
+  });
+
+  @override
+  State<AppDrawer> createState() => _AppDrawerState();
+}
+
+class _AppDrawerState extends State<AppDrawer> {
+  bool _isAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAdminStatus();
+  }
+
+  Future<void> _checkAdminStatus() async {
+    try {
+      final service =
+          widget.firestoreService ??
+          (Firebase.apps.isNotEmpty ? CloudFirestoreService() : null);
+      if (service == null) return;
+      final isAdmin = await service.isCurrentUserAdmin();
+      if (mounted && isAdmin) {
+        setState(() => _isAdmin = true);
+      }
+    } catch (_) {
+      // Safe fallback when drawer renders in isolated widget tests.
+    }
+  }
+
+  String get currentRoute => widget.currentRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +64,7 @@ class AppDrawer extends StatelessWidget {
                 Navigator.pushNamed(context, '/my-profile');
               },
               child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 50, 20, 20),
+                padding: const EdgeInsets.fromLTRB(20, 36, 20, 14),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     colors: [Color(0xFF261D52), AppColors.surface],
@@ -103,6 +139,16 @@ class AppDrawer extends StatelessWidget {
                 ),
                 _buildDrawerItem(
                   context: context,
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'Find Matches',
+                  isSelected: currentRoute == '/match',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/match');
+                  },
+                ),
+                _buildDrawerItem(
+                  context: context,
                   icon: Icons.person_outline,
                   title: 'My Profile',
                   isSelected: currentRoute == '/my-profile',
@@ -125,7 +171,6 @@ class AppDrawer extends StatelessWidget {
                   context: context,
                   icon: Icons.chat_bubble_outline,
                   title: 'Messages',
-                  badge: '1',
                   isSelected: currentRoute == '/messages',
                   onTap: () {
                     Navigator.pop(context);
@@ -144,25 +189,32 @@ class AppDrawer extends StatelessWidget {
                 ),
                 _buildDrawerItem(
                   context: context,
-                  icon: Icons.settings_outlined,
-                  title: 'Settings',
+                  icon: Icons.edit_outlined,
+                  title: 'Edit Profile & Skills',
                   isSelected: currentRoute == '/edit-profile',
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.pushNamed(context, '/edit-profile');
                   },
                 ),
+                if (_isAdmin)
+                  _buildDrawerItem(
+                    context: context,
+                    icon: Icons.admin_panel_settings_outlined,
+                    title: 'Admin Security Center',
+                    isSelected: currentRoute == '/admin',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.pushNamed(context, '/admin');
+                    },
+                  ),
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.help_outline,
                   title: 'Help & Support',
                   onTap: () {
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Help & Support: support@skillswap.edu'),
-                      ),
-                    );
+                    _showHelpDialog(context);
                   },
                 ),
                 const Padding(
@@ -184,7 +236,7 @@ class AppDrawer extends StatelessWidget {
 
           // Footer with mountain landscape aesthetic and slogan
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [AppColors.surface, const Color(0xFF1D1B42)],
@@ -230,7 +282,71 @@ class AppDrawer extends StatelessWidget {
     );
   }
 
+  void _showHelpDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Help & Support'),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '1. Add what you can teach and want to learn in "Edit Profile & Skills".\n'
+              '2. Open "Find Matches" or "Search" and send a swap request.\n'
+              '3. After a request is accepted, open Messages or Sessions to chat, schedule, and rate.',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 13.5,
+                height: 1.5,
+              ),
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Need more help? Contact support@skillswap.edu',
+              style: TextStyle(
+                color: AppColors.accentCyan,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _signOut(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out of SkillSwap?'),
+        content: const Text(
+          'You will need to sign in again to view your messages, requests, and scheduled sessions.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
     Navigator.pop(context);
     try {
       await FirebaseAuthService().signOut();
@@ -269,7 +385,7 @@ class AppDrawer extends StatelessWidget {
         : (isSelected ? AppColors.accentCyan : AppColors.textSecondary);
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       decoration: BoxDecoration(
         color: isSelected
             ? AppColors.primary.withValues(alpha: 0.15)
@@ -280,7 +396,9 @@ class AppDrawer extends StatelessWidget {
             : null,
       ),
       child: ListTile(
-        leading: Icon(icon, color: activeColor, size: 22),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        leading: Icon(icon, color: activeColor, size: 21),
         title: Text(
           title,
           style: TextStyle(

@@ -40,6 +40,36 @@ void main() {
       expect(student.toFirestore(), isNot(contains('email')));
     });
 
+    test('round trips optional coverPhotoPath and rejects invalid paths', () {
+      const student = Student(
+        id: 'user-123',
+        name: 'Sam Student',
+        department: 'CS - 2nd Year',
+        teaches: 'Python',
+        wants: 'Figma',
+        rating: 0,
+        teachSkills: ['Python'],
+        learnSkills: ['Figma'],
+        coverPhoto: 'profile_photos/user-123/cover',
+      );
+
+      final map = student.toFirestore();
+      expect(
+        map,
+        containsPair('coverPhotoPath', 'profile_photos/user-123/cover'),
+      );
+      final restored = Student.fromFirestore('user-123', map);
+      expect(restored.coverPhoto, 'profile_photos/user-123/cover');
+
+      expect(
+        () => Student.fromFirestore('user-123', {
+          'displayName': 'Sam Student',
+          'coverPhotoPath': 'profile_photos/other-user/cover',
+        }),
+        throwsFormatException,
+      );
+    });
+
     test('rejects malformed profile field types', () {
       expect(
         () => Student.fromFirestore('user-123', {
