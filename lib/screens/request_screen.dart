@@ -133,13 +133,21 @@ class _RequestScreenState extends State<RequestScreen> {
       return 'Add your skills to get matches before sending a request.';
     }
     if (current.teachSkillsNeedKeyRefresh ||
-        current.learnSkillsNeedKeyRefresh ||
-        student.teachSkillsNeedKeyRefresh ||
+        current.learnSkillsNeedKeyRefresh) {
+      return 'Your profile skills need a quick save before sending requests.';
+    }
+    if (student.teachSkillsNeedKeyRefresh ||
         student.learnSkillsNeedKeyRefresh) {
       return 'Skill matching is being refreshed. The profile owner must save their profile before a request can be sent.';
     }
     return null;
   }
+
+  bool _needsOtherProfileRefresh(Student? student) =>
+      student != null &&
+      !(UserSession.currentUser.teachSkillsNeedKeyRefresh ||
+          UserSession.currentUser.learnSkillsNeedKeyRefresh) &&
+      (student.teachSkillsNeedKeyRefresh || student.learnSkillsNeedKeyRefresh);
 
   String _errorMessage(Object error) {
     if (error is FirebaseException) {
@@ -288,18 +296,79 @@ class _RequestScreenState extends State<RequestScreen> {
     final student = _student;
     final availabilityMessage = _availabilityMessage(student);
     if (availabilityMessage != null) {
+      final otherNeedsRefresh = _needsOtherProfileRefresh(student);
       return Scaffold(
         backgroundColor: Colors.transparent,
         appBar: _buildAppBar(),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              availabilityMessage,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.swap_horiz_rounded,
+                    color: AppColors.textMuted,
+                    size: 42,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    availabilityMessage,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 14,
+                      height: 1.45,
+                    ),
+                  ),
+                  if (otherNeedsRefresh) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '${student!.name} needs to sign in once so their skills sync with the latest matching format.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          Navigator.pushReplacementNamed(context, '/match'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: const Text('View Ready Matches'),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await Navigator.pushNamed(context, '/edit-profile');
+                        if (!mounted) return;
+                        setState(() {
+                          if (_student != null) {
+                            final offered = _offeredSkillChoices(_student!);
+                            final requested = _requestedSkillChoices(_student!);
+                            _offeredSkill = offered.isEmpty
+                                ? null
+                                : offered.first;
+                            _requestedSkill = requested.isEmpty
+                                ? null
+                                : requested.first;
+                          }
+                        });
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Update My Skills'),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -475,6 +544,13 @@ class _RequestScreenState extends State<RequestScreen> {
                         fontSize: 12,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: () =>
+                          Navigator.pushNamed(context, '/edit-profile'),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Update my skills to match'),
+                    ),
                   ],
                 ],
               ),
@@ -531,20 +607,32 @@ class _RequestScreenState extends State<RequestScreen> {
               width: double.infinity,
               height: 52,
               decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+                gradient: (canSubmit || _isSubmitting)
+                    ? AppColors.primaryGradient
+                    : null,
+                color: (canSubmit || _isSubmitting)
+                    ? null
+                    : const Color(0xFF2B2954),
                 borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                border: (canSubmit || _isSubmitting)
+                    ? null
+                    : Border.all(color: AppColors.cardBorder),
+                boxShadow: (canSubmit || _isSubmitting)
+                    ? [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               child: ElevatedButton(
                 key: _sendRequestButtonKey,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.transparent,
+                  disabledBackgroundColor: Colors.transparent,
+                  disabledForegroundColor: AppColors.textSecondary,
                   shadowColor: Colors.transparent,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),

@@ -188,6 +188,34 @@ void main() {
     expect(find.text('Chat after request acceptance'), findsOneWidget);
   });
 
+  testWidgets('matching offers a clear Send Swap Request action', (
+    tester,
+  ) async {
+    Student? requestedPeer;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MatchingScreen(profilesStreamFactory: () => profiles.stream),
+        routes: {
+          '/request': (context) {
+            requestedPeer =
+                ModalRoute.of(context)?.settings.arguments as Student?;
+            return const Scaffold(body: Text('Request Route'));
+          },
+        },
+      ),
+    );
+    profiles.add([signedInStudent, mutualMatch]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('matchingSendRequest-mutual-uid')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Request Route'), findsOneWidget);
+    expect(requestedPeer?.id, 'mutual-uid');
+  });
+
   testWidgets(
     'explains when the current profile lacks teaching or learning skills',
     (tester) async {

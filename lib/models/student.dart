@@ -55,6 +55,10 @@ class Student {
   // If null or empty, avatar displays the first letter of their name dynamically!
   final String? image;
 
+  // Optional custom profile cover photo (Storage path or HTTP(S) URL).
+  // If null or empty, falls back to assets/images/cover.jpg.
+  final String? coverPhoto;
+
   // const constructor with named and required parameters
   const Student({
     this.id,
@@ -70,6 +74,7 @@ class Student {
     this.learnSkillKeys = const [],
     this.bio = '',
     this.image,
+    this.coverPhoto,
   });
 
   factory Student.fromFirestore(
@@ -79,14 +84,18 @@ class Student {
     String? storageProjectId,
     bool requireOwnedStorageUrls = false,
   }) {
-    String? readPhotoReference(Object? value) {
+    String? readPhotoReference(
+      Object? value, {
+      String fieldName = 'photoPath',
+      String objectName = 'avatar',
+    }) {
       if (value == null) return null;
       if (value is! String) {
-        throw const FormatException('Invalid "photoPath" in student profile.');
+        throw FormatException('Invalid "$fieldName" in student profile.');
       }
       if (value.isEmpty) return null;
 
-      final expectedPath = 'profile_photos/$id/avatar';
+      final expectedPath = 'profile_photos/$id/$objectName';
       if (value == expectedPath) return expectedPath;
 
       final uri = Uri.tryParse(value);
@@ -96,7 +105,7 @@ class Student {
           uri.userInfo.isNotEmpty ||
           value.contains(RegExp(r'\s')) ||
           value.length > 2048) {
-        throw const FormatException('Invalid "photoPath" in student profile.');
+        throw FormatException('Invalid "$fieldName" in student profile.');
       }
 
       if (uri.host == 'firebasestorage.googleapis.com') {
@@ -178,6 +187,11 @@ class Student {
     final teachSkillKeys = readKeyList('teachSkillKeys');
     final learnSkillKeys = readKeyList('learnSkillKeys');
     final photoPath = readPhotoReference(photoPathValue);
+    final coverPhotoPath = readPhotoReference(
+      data['coverPhotoPath'],
+      fieldName: 'coverPhotoPath',
+      objectName: 'cover',
+    );
 
     return Student(
       id: id,
@@ -201,24 +215,35 @@ class Student {
       learnSkillKeys: learnSkillKeys,
       bio: readString('bio', defaultValue: ''),
       image: photoPath,
+      coverPhoto: coverPhotoPath,
     );
   }
 
-  Map<String, dynamic> toFirestore() => {
-    'displayName': name,
-    'department': department,
-    'teachSkills': teachSkills,
-    'learnSkills': learnSkills,
-    'teachSkillKeys': teachSkillKeys,
-    'learnSkillKeys': learnSkillKeys,
-    'bio': bio,
-    'photoPath': _photoReferenceForFirestore(),
-  };
+  Map<String, dynamic> toFirestore() {
+    final coverRef = _photoReferenceForFirestore(
+      coverPhoto,
+      objectName: 'cover',
+    );
+    return {
+      'displayName': name,
+      'department': department,
+      'teachSkills': teachSkills,
+      'learnSkills': learnSkills,
+      'teachSkillKeys': teachSkillKeys,
+      'learnSkillKeys': learnSkillKeys,
+      'bio': bio,
+      'photoPath': _photoReferenceForFirestore(image, objectName: 'avatar'),
+      'coverPhotoPath': ?coverRef,
+    };
+  }
 
-  String? _photoReferenceForFirestore() {
-    final value = image?.trim();
+  String? _photoReferenceForFirestore(
+    String? raw, {
+    required String objectName,
+  }) {
+    final value = raw?.trim();
     if (value == null || value.isEmpty) return null;
-    if (value == 'profile_photos/$id/avatar') return value;
+    if (value == 'profile_photos/$id/$objectName') return value;
 
     final uri = Uri.tryParse(value);
     if (uri == null ||

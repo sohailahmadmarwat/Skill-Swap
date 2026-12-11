@@ -6,14 +6,28 @@ service firebase.storage {
         && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return verifiedStudent() && request.auth.token.admin == true;
+    }
+
     match /profile_photos/{uid}/avatar {
       allow read: if verifiedStudent();
       allow create, update: if verifiedStudent()
         && request.auth.uid == uid
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
-      allow delete: if verifiedStudent()
-        && request.auth.uid == uid;
+      allow delete: if (verifiedStudent() && request.auth.uid == uid)
+        || isAdmin();
+    }
+
+    match /profile_photos/{uid}/cover {
+      allow read: if verifiedStudent();
+      allow create, update: if verifiedStudent()
+        && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if (verifiedStudent() && request.auth.uid == uid)
+        || isAdmin();
     }
   }
 }

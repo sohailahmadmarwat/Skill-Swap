@@ -19,7 +19,17 @@ class FirebaseStorageService {
   final FirebaseStorage _storage;
   final FirebaseAuth _auth;
 
-  Future<String> uploadProfilePhoto(String uid, XFile file) async {
+  Future<String> uploadProfilePhoto(String uid, XFile file) =>
+      _uploadProfileImage(uid, file, objectName: 'avatar');
+
+  Future<String> uploadCoverPhoto(String uid, XFile file) =>
+      _uploadProfileImage(uid, file, objectName: 'cover');
+
+  Future<String> _uploadProfileImage(
+    String uid,
+    XFile file, {
+    required String objectName,
+  }) async {
     final user = _auth.currentUser;
     if (user == null || user.uid != uid || !user.emailVerified) {
       throw StateError(
@@ -40,7 +50,7 @@ class FirebaseStorageService {
     }
 
     final bytes = await file.readAsBytes();
-    final reference = _storage.ref('profile_photos/$uid/avatar');
+    final reference = _storage.ref('profile_photos/$uid/$objectName');
     await reference.putData(
       bytes,
       SettableMetadata(contentType: _contentType(file)),

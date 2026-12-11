@@ -2151,6 +2151,428 @@ async function unverifiedAccessTests(user, verifiedPeer, acceptedRequestId) {
   });
 }
 
+async function sessionRatingTests(studentA, studentB, studentC, acceptedRequestId) {
+  const completedSessionId = `completed-session-${crypto.randomUUID().slice(0, 8)}`;
+  const upcomingSessionId = `upcoming-session-${crypto.randomUUID().slice(0, 8)}`;
+  const pastStart = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  const futureStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
+
+  // Seed a completed accepted session and an upcoming accepted session using Emulator Admin ('owner').
+  const seed = await commit('owner', [
+    updateWrite('scheduledSessions', completedSessionId, {
+      requestId: acceptedRequestId,
+      participantUids: [studentA.uid, studentB.uid],
+      proposedByUid: studentA.uid,
+      startsAt: pastStart,
+      durationMinutes: 60,
+      status: 'accepted',
+      createdAt: new Date(pastStart.getTime() - 3600000),
+      updatedAt: new Date(pastStart.getTime() - 3600000),
+    }),
+    updateWrite('scheduledSessions', upcomingSessionId, {
+      requestId: acceptedRequestId,
+      participantUids: [studentA.uid, studentB.uid],
+      proposedByUid: studentA.uid,
+      startsAt: futureStart,
+      durationMinutes: 60,
+      status: 'accepted',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }),
+  ]);
+  assert.equal(seed.status, 200, await seed.text());
+
+  const ratingDocIdA = `${completedSessionId}_${studentA.uid}`;
+  const validRatingFields = (overrides = {}) => ({
+    sessionId: completedSessionId,
+    requestId: acceptedRequestId,
+    reviewerUid: studentA.uid,
+    revieweeUid: studentB.uid,
+    rating: 5,
+    comment: 'Super clear explanation and helpful examples.',
+    ...overrides,
+  });
+
+  await check('participant can submit a valid rating for a completed accepted session', async () => {
+    const create = await commit(studentA.token, [
+      updateWrite('sessionRatings', ratingDocIdA, validRatingFields(), {
+        transforms: serverTimestampTransforms('createdAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+    assert.equal(create.status, 200, await create.text());
+
+    const readByOther = await getDocument('sessionRatings', ratingDocIdA, studentC.token);
+    assert.equal(readByOther.status, 200, await readByOther.text());
+
+    const queryByReviewee = await queryDocuments(
+      'sessionRatings',
+      'revieweeUid',
+      studentB.uid,
+      studentC.token,
+    );
+    assert.equal(queryByReviewee.status, 200, await queryByReviewee.text());
+  });
+
+  await check('session ratings are immutable and cannot be updated or deleted', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('sessionRatings', ratingDocIdA, { rating: 1 }),
+      ]),
+      'rating update',
+    );
+    await expectDenied(
+      await commit(studentA.token, [deleteWrite('sessionRatings', ratingDocIdA)]),
+      'rating delete',
+    );
+  });
+
+  await check('denies rating an upcoming incomplete session', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'sessionRatings',
+          `${upcomingSessionId}_${studentA.uid}`,
+          validRatingFields({ sessionId: upcomingSessionId }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'upcoming session rating',
+    );
+  });
+
+  await check('denies non-participant, spoofed reviewer, self-rating, wrong doc ID, and invalid payload', async () => {
+    await expectDenied(
+      await commit(studentC.token, [
+        updateWrite(
+          'sessionRatings',
+          `${completedSessionId}_${studentC.uid}`,
+          validRatingFields({ reviewerUid: studentC.uid }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'non-participant rating',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'sessionRatings',
+          `${completedSessionId}_${studentB.uid}`,
+          validRatingFields({
+            reviewerUid: studentB.uid,
+            revieweeUid: studentB.uid,
+          }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'self-rating',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'sessionRatings',
+          'arbitrary-doc-id',
+          validRatingFields({
+            reviewerUid: studentB.uid,
+            revieweeUid: studentA.uid,
+          }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'mismatched doc id',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'sessionRatings',
+          `${completedSessionId}_${studentB.uid}`,
+          validRatingFields({
+            reviewerUid: studentB.uid,
+            revieweeUid: studentA.uid,
+            rating: 6,
+          }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'out-of-range rating',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'sessionRatings',
+          `${completedSessionId}_${studentB.uid}`,
+          validRatingFields({
+            reviewerUid: studentB.uid,
+            revieweeUid: studentA.uid,
+            comment: 'x'.repeat(501),
+          }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'oversized comment',
+    );
+  });
+
+  await check('unauthenticated user is denied reading or creating session ratings', async () => {
+    await expectDenied(
+      await getDocument('sessionRatings', ratingDocIdA, null),
+      'unauthenticated rating get',
+    );
+    await expectDenied(
+      await commit(null, [
+        updateWrite(
+          'sessionRatings',
+          `${completedSessionId}_anon`,
+          validRatingFields({ reviewerUid: 'anon' }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'unauthenticated rating create',
+    );
+  });
+  await check('owner can upload, read, and update cover photo while other student cannot write it', async () => {
+    const coverPath = `profile_photos/${studentA.uid}/cover`;
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const upload = await uploadStorageObject(coverPath, studentA.token, pngBytes, 'image/png');
+    assert.equal(upload.status, 200, await upload.text());
+
+    const readPeer = await storageRequest(coverPath, { token: studentB.token });
+    assert.equal(readPeer.status, 200, await readPeer.text());
+
+    await expectDenied(
+      await uploadStorageObject(coverPath, studentB.token, pngBytes, 'image/png'),
+      'non-owner cover upload',
+    );
+    await expectDenied(
+      await uploadStorageObject(coverPath, studentA.token, Buffer.from('plain text'), 'text/plain'),
+      'non-image cover upload',
+    );
+
+    const profileUpdate = await commit(studentA.token, [
+      updateWrite('publicProfiles', studentA.uid, { coverPhotoPath: coverPath }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+    assert.equal(profileUpdate.status, 200, await profileUpdate.text());
+
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('publicProfiles', studentA.uid, { coverPhotoPath: `profile_photos/${studentB.uid}/cover` }, {
+          transforms: serverTimestampTransforms('updatedAt'),
+        }),
+      ]),
+      'other uid coverPhotoPath',
+    );
+  });
+}
+
+async function adminSecurityTests(studentA, studentB, studentC) {
+  const adminUser = await createUser();
+  // Grant admin role via Emulator Admin ('owner') — clients can never write admins/{uid}.
+  const grantAdmin = await commit('owner', [
+    updateWrite('admins', adminUser.uid, { role: 'admin' }),
+  ]);
+  assert.equal(grantAdmin.status, 200, await grantAdmin.text());
+
+  await check('non-admin cannot escalate privileges, suspend users, or write audit logs', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('admins', studentA.uid, { role: 'admin' }),
+      ]),
+      'self-admin escalation',
+    );
+    await expectDenied(
+      await commit(adminUser.token, [
+        updateWrite('admins', studentB.uid, { role: 'admin' }),
+      ]),
+      'client admin grant blocked even for admins',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'suspendedUsers',
+          studentB.uid,
+          { reason: 'Unauthorized ban', suspendedByUid: studentA.uid },
+          { transforms: serverTimestampTransforms('createdAt') },
+        ),
+      ]),
+      'non-admin suspend user',
+    );
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'auditLogs',
+          `fake-log-${crypto.randomUUID().slice(0, 6)}`,
+          {
+            actorUid: studentA.uid,
+            action: 'fake',
+            targetId: studentB.uid,
+            details: 'Should be denied.',
+          },
+          { transforms: serverTimestampTransforms('createdAt') },
+        ),
+      ]),
+      'non-admin audit log write',
+    );
+  });
+
+  const reportId = `report-${crypto.randomUUID().slice(0, 8)}`;
+  await check('verified student can submit report; non-reporter cannot read it; admin can resolve it', async () => {
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'reports',
+          `self-${reportId}`,
+          {
+            reporterUid: studentA.uid,
+            targetUid: studentA.uid,
+            category: 'spam',
+            reason: 'Self report blocked',
+            status: 'open',
+          },
+          { transforms: serverTimestampTransforms('createdAt', 'updatedAt') },
+        ),
+      ]),
+      'self-report denied',
+    );
+
+    const createReport = await commit(studentA.token, [
+      updateWrite(
+        'reports',
+        reportId,
+        {
+          reporterUid: studentA.uid,
+          targetUid: studentC.uid,
+          category: 'spam',
+          reason: 'Sending unsolicited links.',
+          status: 'open',
+        },
+        { transforms: serverTimestampTransforms('createdAt', 'updatedAt') },
+      ),
+    ]);
+    assert.equal(createReport.status, 200, await createReport.text());
+
+    await expectDenied(
+      await getDocument('reports', reportId, studentB.token),
+      'unrelated student reading report',
+    );
+
+    const adminRead = await getDocument('reports', reportId, adminUser.token);
+    assert.equal(adminRead.status, 200, await adminRead.text());
+
+    const resolve = await commit(adminUser.token, [
+      updateWrite(
+        'reports',
+        reportId,
+        {
+          status: 'resolved',
+          resolutionNote: 'Warned and suspended account.',
+          reviewedByUid: adminUser.uid,
+        },
+        { transforms: serverTimestampTransforms('updatedAt') },
+      ),
+    ]);
+    assert.equal(resolve.status, 200, await resolve.text());
+
+    await expectDenied(
+      await commit(adminUser.token, [deleteWrite('reports', reportId)]),
+      'reports cannot be deleted',
+    );
+  });
+
+  await check('admin suspension blocks target writes server-side and audit logs are immutable', async () => {
+    const auditId = `audit-${crypto.randomUUID().slice(0, 8)}`;
+    const suspendBatch = await commit(adminUser.token, [
+      updateWrite(
+        'suspendedUsers',
+        studentC.uid,
+        {
+          reason: 'Confirmed spam abuse.',
+          suspendedByUid: adminUser.uid,
+        },
+        { transforms: serverTimestampTransforms('createdAt') },
+      ),
+      updateWrite(
+        'auditLogs',
+        auditId,
+        {
+          actorUid: adminUser.uid,
+          action: 'suspend_user',
+          targetId: studentC.uid,
+          details: 'Confirmed spam abuse.',
+        },
+        { transforms: serverTimestampTransforms('createdAt') },
+      ),
+    ]);
+    assert.equal(suspendBatch.status, 200, await suspendBatch.text());
+
+    // Suspended user can read their own suspension notice but is denied writes.
+    const selfReadSuspension = await getDocument(
+      'suspendedUsers',
+      studentC.uid,
+      studentC.token,
+    );
+    assert.equal(selfReadSuspension.status, 200, await selfReadSuspension.text());
+
+    await expectDenied(
+      await commit(studentC.token, [
+        updateWrite(
+          'reports',
+          `spam-${crypto.randomUUID().slice(0, 6)}`,
+          {
+            reporterUid: studentC.uid,
+            targetUid: studentA.uid,
+            category: 'other',
+            reason: 'Retaliatory spam report.',
+            status: 'open',
+          },
+          { transforms: serverTimestampTransforms('createdAt', 'updatedAt') },
+        ),
+      ]),
+      'suspended user cannot create reports',
+    );
+
+    // Audit log is immutable even for admins.
+    await expectDenied(
+      await commit(adminUser.token, [
+        updateWrite('auditLogs', auditId, { details: 'Tampered' }),
+      ]),
+      'audit log update denied',
+    );
+    await expectDenied(
+      await commit(adminUser.token, [deleteWrite('auditLogs', auditId)]),
+      'audit log delete denied',
+    );
+
+    // Reinstate studentC so subsequent tests remain clean.
+    const reinstate = await commit(adminUser.token, [
+      deleteWrite('suspendedUsers', studentC.uid),
+    ]);
+    assert.equal(reinstate.status, 200, await reinstate.text());
+  });
+}
+
 const studentA = await createUser();
 const studentB = await createUser();
 const studentC = await createUser();
@@ -2158,6 +2580,8 @@ await firestoreTests(studentA, studentB, studentC);
 const acceptedRequestId = await swapRequestTests(studentA, studentB, studentC);
 await chatTests(studentA, studentB, studentC, acceptedRequestId);
 await scheduledSessionTests(studentA, studentB, studentC, acceptedRequestId);
+await sessionRatingTests(studentA, studentB, studentC, acceptedRequestId);
 await storageTests(studentA, studentB);
+await adminSecurityTests(studentA, studentB, studentC);
 await unverifiedAccessTests(studentA, studentB, acceptedRequestId);
 console.log(`Passed ${passed} Firebase Emulator checks.`);

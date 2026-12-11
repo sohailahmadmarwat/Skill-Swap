@@ -59,7 +59,9 @@ List<String> cleanStoredSkillNames(Object? value) {
   final labelsByKey = <String, String>{};
   for (final item in value) {
     final label = cleanStoredSkillName(item);
-    if (label != null) labelsByKey.putIfAbsent(skillNameKey(label), () => label);
+    if (label != null) {
+      labelsByKey.putIfAbsent(skillNameKey(label), () => label);
+    }
   }
   return List<String>.unmodifiable(labelsByKey.values);
 }

@@ -308,7 +308,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     IconButton(
                       tooltip: 'Schedule session',
                       icon: const Icon(
-                        Icons.videocam_outlined,
+                        Icons.event_available_outlined,
                         color: Colors.white,
                       ),
                       onPressed: () => Navigator.pushNamed(
@@ -318,15 +318,15 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Rate student',
+                      tooltip: 'Rate completed sessions',
                       icon: const Icon(
                         Icons.star_outline_rounded,
                         color: AppColors.accentGold,
                       ),
                       onPressed: () => Navigator.pushNamed(
                         context,
-                        '/rating',
-                        arguments: student,
+                        '/schedule',
+                        arguments: data.conversation.requestId,
                       ),
                     ),
                   ],
@@ -496,14 +496,6 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             Row(
               children: [
-                IconButton(
-                  tooltip: 'Attachments are not available',
-                  icon: const Icon(
-                    Icons.attach_file_rounded,
-                    color: AppColors.textMuted,
-                  ),
-                  onPressed: null,
-                ),
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(

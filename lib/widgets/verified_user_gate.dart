@@ -3,9 +3,17 @@ import 'package:flutter/material.dart';
 
 import '../models/user_session.dart';
 import '../screens/email_verification_screen.dart';
+import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 
-enum _AccessState { verified, unverified, signedOut, googleUnverified, error }
+enum _AccessState {
+  verified,
+  suspended,
+  unverified,
+  signedOut,
+  googleUnverified,
+  error,
+}
 
 class VerifiedUserGate extends StatefulWidget {
   const VerifiedUserGate({super.key, required this.child});
@@ -19,6 +27,7 @@ class VerifiedUserGate extends StatefulWidget {
 class _VerifiedUserGateState extends State<VerifiedUserGate> {
   late Future<_AccessState> _accessFuture;
   String? _errorMessage;
+  String? _suspensionReason;
 
   @override
   void initState() {
@@ -36,6 +45,12 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
       if (refreshedUser == null) return _AccessState.signedOut;
       if (refreshedUser.emailVerified) {
         await refreshedUser.getIdToken(true);
+        final suspension = await CloudFirestoreService()
+            .getCurrentUserSuspension();
+        if (suspension != null) {
+          _suspensionReason = suspension.reason;
+          return _AccessState.suspended;
+        }
         return _AccessState.verified;
       }
       if (refreshedUser.providerData.any(
@@ -73,6 +88,11 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
       }
       return switch (snapshot.data) {
         _AccessState.verified => widget.child,
+        _AccessState.suspended => _SuspendedAccountScreen(
+          reason:
+              _suspensionReason ??
+              'Your account has been suspended by an administrator.',
+        ),
         _AccessState.unverified => const EmailVerificationScreen(),
         _AccessState.signedOut => const _SignedOutMessage(),
         _AccessState.googleUnverified => const _SignedOutMessage(
@@ -152,6 +172,72 @@ class _GateError extends StatelessWidget {
             const SizedBox(height: 16),
             ElevatedButton(onPressed: onRetry, child: const Text('Try again')),
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _SuspendedAccountScreen extends StatelessWidget {
+  const _SuspendedAccountScreen({required this.reason});
+
+  final String reason;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.transparent,
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(24),
+          decoration: AppColors.glassBoxDecoration(radius: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.block_rounded,
+                color: Colors.redAccent,
+                size: 52,
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Account Suspended',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                reason,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  UserSession.clear();
+                  if (!context.mounted) return;
+                  Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/login',
+                    (route) => false,
+                  );
+                },
+                icon: const Icon(Icons.logout),
+                label: const Text('Sign Out'),
+              ),
+            ],
+          ),
         ),
       ),
     ),

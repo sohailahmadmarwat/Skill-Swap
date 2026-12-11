@@ -6,8 +6,22 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return verifiedStudent()
+        && (
+          request.auth.token.admin == true
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isNotSuspended() {
+      return !exists(
+        /databases/$(database)/documents/suspendedUsers/$(request.auth.uid)
+      );
+    }
+
     function signedIn() {
-      return verifiedStudent();
+      return verifiedStudent() && isNotSuspended();
     }
 
     function owns(uid) {
@@ -70,6 +84,14 @@ service cloud.firestore {
           && photoPath.matches('https?://[^/]+(/.*)?'));
     }
 
+    function validCoverPhotoPath(uid, coverPhotoPath) {
+      return coverPhotoPath == null
+        || coverPhotoPath == 'profile_photos/' + uid + '/cover'
+        || (coverPhotoPath is string
+          && coverPhotoPath.size() <= 2048
+          && coverPhotoPath.matches('https?://[^/]+(/.*)?'));
+    }
+
     function validPublicProfile(uid, data) {
       return data.keys().hasAll([
           'displayName',
@@ -92,6 +114,7 @@ service cloud.firestore {
           'teachSkillKeys',
           'learnSkillKeys',
           'photoPath',
+          'coverPhotoPath',
           'createdAt',
           'updatedAt'
         ])
@@ -106,7 +129,11 @@ service cloud.firestore {
         && validSkillLists(data.learnSkills, data.learnSkillKeys)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && validPhotoPath(uid, data.photoPath);
+        && validPhotoPath(uid, data.photoPath)
+        && (
+          !data.keys().hasAny(['coverPhotoPath'])
+          || validCoverPhotoPath(uid, data.coverPhotoPath)
+        );
     }
 
     function validSwapRequestDocument(data) {
@@ -422,12 +449,12 @@ service cloud.firestore {
 
     match /publicProfiles/{uid} {
       allow get, list: if verifiedStudent();
-      allow create: if verifiedStudent()
+      allow create: if signedIn()
         && owns(uid)
         && validPublicProfile(uid, request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if verifiedStudent()
+      allow update: if signedIn()
         && owns(uid)
         && validPublicProfile(uid, request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -439,10 +466,11 @@ service cloud.firestore {
           'teachSkillKeys',
           'learnSkillKeys',
           'photoPath',
+          'coverPhotoPath',
           'updatedAt'
         ])
         && request.resource.data.updatedAt == request.time;
-      allow delete: if verifiedStudent() && owns(uid);
+      allow delete: if (signedIn() && owns(uid)) || isAdmin();
     }
 
     match /users/{uid} {
@@ -456,16 +484,19 @@ service cloud.firestore {
     }
 
     match /swapRequests/{requestId} {
-      allow create: if verifiedStudent()
+      allow create: if signedIn()
         && validSwapRequestCreate(request.resource.data);
 
-      allow get, list: if verifiedStudent()
-        && (
-          resource.data.senderUid == request.auth.uid
-          || resource.data.receiverUid == request.auth.uid
+      allow get, list: if isAdmin()
+        || (
+          verifiedStudent()
+          && (
+            resource.data.senderUid == request.auth.uid
+            || resource.data.receiverUid == request.auth.uid
+          )
         );
 
-      allow update: if verifiedStudent()
+      allow update: if signedIn()
         && validSwapRequestDocument(request.resource.data)
         && request.auth.uid == resource.data.receiverUid
         && resource.data.status == 'pending'
@@ -497,7 +528,7 @@ service cloud.firestore {
       allow list: if verifiedStudent()
         && request.auth.uid in resource.data.participantUids;
 
-      allow create: if verifiedStudent()
+      allow create: if signedIn()
         && validConversationCreate(
         requestId,
         request.resource.data
@@ -507,7 +538,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow get, list: if verifiedStudent()
           && isConversationParticipant(requestId);
-        allow create: if verifiedStudent()
+        allow create: if signedIn()
           && isConversationParticipant(requestId)
           && validConversationMessage(request.resource.data)
           && request.resource.data.senderUid == request.auth.uid;
@@ -515,17 +546,223 @@ service cloud.firestore {
       }
     }
 
+    function validSessionRatingCreate(ratingId, data) {
+      let sessionPath =
+        /databases/$(database)/documents/scheduledSessions/$(data.sessionId);
+      return signedIn()
+        && data.keys().hasAll([
+          'sessionId',
+          'requestId',
+          'reviewerUid',
+          'revieweeUid',
+          'rating',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId',
+          'requestId',
+          'reviewerUid',
+          'revieweeUid',
+          'rating',
+          'comment',
+          'createdAt'
+        ])
+        && data.sessionId is string
+        && data.sessionId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && data.requestId is string
+        && data.requestId.size() > 0
+        && data.requestId.size() <= 128
+        && data.reviewerUid is string
+        && data.reviewerUid == request.auth.uid
+        && data.revieweeUid is string
+        && data.revieweeUid.size() > 0
+        && data.revieweeUid.size() <= 128
+        && data.revieweeUid != request.auth.uid
+        && ratingId == data.sessionId + '_' + request.auth.uid
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && (
+          !data.keys().hasAny(['comment'])
+          || (data.comment is string && data.comment.size() <= 500)
+        )
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && exists(sessionPath)
+        && get(sessionPath).data.status == 'accepted'
+        && get(sessionPath).data.requestId == data.requestId
+        && request.auth.uid in get(sessionPath).data.participantUids
+        && data.revieweeUid in get(sessionPath).data.participantUids
+        && get(sessionPath).data.startsAt
+          + duration.value(get(sessionPath).data.durationMinutes, 'm')
+          <= request.time;
+    }
+
+    function validSecurityReportCreate(data) {
+      return signedIn()
+        && data.keys().hasAll([
+          'reporterUid',
+          'targetUid',
+          'category',
+          'reason',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterUid',
+          'targetUid',
+          'category',
+          'reason',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.reporterUid is string
+        && data.reporterUid == request.auth.uid
+        && data.targetUid is string
+        && data.targetUid.size() > 0
+        && data.targetUid.size() <= 128
+        && data.targetUid != request.auth.uid
+        && data.category in [
+          'spam',
+          'harassment',
+          'fake_profile',
+          'inappropriate_content',
+          'no_show',
+          'other'
+        ]
+        && data.reason is string
+        && data.reason.size() > 0
+        && data.reason.size() <= 500
+        && data.status == 'open'
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function validSecurityReportAdminUpdate() {
+      let next = request.resource.data;
+      let current = resource.data;
+      return isAdmin()
+        && next.diff(current).affectedKeys().hasOnly([
+          'status',
+          'resolutionNote',
+          'reviewedByUid',
+          'updatedAt'
+        ])
+        && next.status in ['open', 'reviewing', 'resolved', 'dismissed']
+        && next.reviewedByUid is string
+        && next.reviewedByUid == request.auth.uid
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time
+        && (
+          !next.keys().hasAny(['resolutionNote'])
+          || next.resolutionNote == null
+          || (next.resolutionNote is string && next.resolutionNote.size() <= 500)
+        );
+    }
+
+    function validSuspensionWrite(uid, data) {
+      return isAdmin()
+        && uid != request.auth.uid
+        && data.keys().hasAll(['reason', 'suspendedByUid', 'createdAt'])
+        && data.keys().hasOnly(['reason', 'suspendedByUid', 'createdAt'])
+        && data.reason is string
+        && data.reason.size() > 0
+        && data.reason.size() <= 500
+        && data.suspendedByUid is string
+        && data.suspendedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function validAuditLogCreate(data) {
+      return isAdmin()
+        && data.keys().hasAll([
+          'actorUid',
+          'action',
+          'targetId',
+          'details',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid',
+          'action',
+          'targetId',
+          'details',
+          'createdAt'
+        ])
+        && data.actorUid is string
+        && data.actorUid == request.auth.uid
+        && data.action is string
+        && data.action.size() > 0
+        && data.action.size() <= 64
+        && data.targetId is string
+        && data.targetId.size() > 0
+        && data.targetId.size() <= 256
+        && data.details is string
+        && data.details.size() > 0
+        && data.details.size() <= 500
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
     match /scheduledSessions/{sessionId} {
-      allow get, list: if verifiedStudent()
-        && request.auth.uid in resource.data.participantUids;
-      allow create: if verifiedStudent()
+      allow get, list: if isAdmin()
+        || (
+          verifiedStudent()
+          && request.auth.uid in resource.data.participantUids
+        );
+      allow create: if signedIn()
         && validScheduledSessionCreate(
         sessionId,
         request.resource.data
       );
-      allow update: if verifiedStudent()
+      allow update: if signedIn()
         && validScheduledSessionUpdate(sessionId);
       allow delete: if verifiedStudent() && false;
+    }
+
+    match /sessionRatings/{ratingId} {
+      allow get, list: if verifiedStudent();
+      allow create: if signedIn()
+        && validSessionRatingCreate(ratingId, request.resource.data);
+      allow update: if verifiedStudent() && false;
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if verifiedStudent()
+        && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /suspendedUsers/{uid} {
+      allow get: if verifiedStudent()
+        && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if validSuspensionWrite(uid, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow create: if validSecurityReportCreate(request.resource.data);
+      allow get, list: if isAdmin()
+        || (
+          verifiedStudent()
+          && resource.data.reporterUid == request.auth.uid
+        );
+      allow update: if validSecurityReportAdminUpdate();
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if validAuditLogCreate(request.resource.data);
+      allow update, delete: if false;
     }
   }
 }

@@ -91,23 +91,27 @@ class _UserAvatarState extends State<UserAvatar> {
         builder: (context, snapshot) {
           final bytes = snapshot.data;
           if (bytes == null) return _initial(initial);
-          return Image.memory(
-            bytes,
-            width: widget.radius * 2,
-            height: widget.radius * 2,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => _initial(initial),
+          return ClipOval(
+            child: Image.memory(
+              bytes,
+              width: widget.radius * 2,
+              height: widget.radius * 2,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => _initial(initial),
+            ),
           );
         },
       );
     }
 
-    return Image(
-      image: _imageProvider(image),
-      width: widget.radius * 2,
-      height: widget.radius * 2,
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) => _initial(initial),
+    return ClipOval(
+      child: Image(
+        image: _imageProvider(image),
+        width: widget.radius * 2,
+        height: widget.radius * 2,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => _initial(initial),
+      ),
     );
   }
 

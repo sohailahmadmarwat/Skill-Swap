@@ -152,6 +152,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
     required IconData icon,
     required String message,
     VoidCallback? onRetry,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     return Center(
       child: Padding(
@@ -169,6 +171,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 fontSize: 14,
               ),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: onAction,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: Text(actionLabel),
+              ),
+            ],
             if (onRetry != null) ...[
               const SizedBox(height: 12),
               TextButton.icon(
@@ -224,6 +238,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
               icon: Icons.chat_bubble_outline,
               message:
                   'No conversations yet. Accepted swap requests will appear here.',
+              actionLabel: 'View My Requests',
+              onAction: () => Navigator.pushNamed(context, '/swap-requests'),
             ),
           );
         }
@@ -365,12 +381,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.tune_rounded, color: AppColors.accentCyan),
-            onPressed: () {},
-          ),
-        ],
       ),
       body: Column(
         children: [

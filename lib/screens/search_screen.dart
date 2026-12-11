@@ -265,7 +265,24 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
+                const Text(
+                  'Explore Students & Skills',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Search by name, skill, or department, then tap Request to swap.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
 
                 // Search Input Bar with Filter Action Icon
                 Container(
@@ -294,11 +311,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         color: AppColors.accentCyan,
                         size: 20,
                       ),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_query.isNotEmpty)
-                            IconButton(
+                      suffixIcon:
+                          (_query.isNotEmpty || _selectedCategory != 'All')
+                          ? IconButton(
+                              tooltip: 'Clear search and filters',
                               icon: const Icon(
                                 Icons.close,
                                 color: AppColors.textMuted,
@@ -308,24 +324,11 @@ class _SearchScreenState extends State<SearchScreen> {
                                 _searchController.clear();
                                 setState(() {
                                   _query = '';
+                                  _selectedCategory = 'All';
                                 });
                               },
-                            ),
-                          Container(
-                            margin: const EdgeInsets.only(right: 8),
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.tune_rounded,
-                              color: AppColors.accentCyan,
-                              size: 18,
-                            ),
-                          ),
-                        ],
-                      ),
+                            )
+                          : null,
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -630,7 +633,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 15,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -638,7 +641,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     student.department,
                     style: const TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 11,
+                      fontSize: 12.5,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -648,7 +651,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 10,
+                      fontSize: 12,
                     ),
                   ),
                   Text(
@@ -657,10 +660,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 10,
+                      fontSize: 12,
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
@@ -675,12 +678,12 @@ class _SearchScreenState extends State<SearchScreen> {
                                   (skill) => Container(
                                     margin: const EdgeInsets.only(right: 6),
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                                      horizontal: 8,
+                                      vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
                                       color: AppColors.primary.withValues(
-                                        alpha: 0.15,
+                                        alpha: 0.2,
                                       ),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
@@ -688,8 +691,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                       skill,
                                       style: const TextStyle(
                                         color: AppColors.accentCyan,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w500,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -702,14 +705,14 @@ class _SearchScreenState extends State<SearchScreen> {
                       const Icon(
                         Icons.star,
                         color: AppColors.accentGold,
-                        size: 13,
+                        size: 14,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         '${student.rating} (${student.reviews})',
                         style: const TextStyle(
                           color: AppColors.accentGold,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -719,24 +722,44 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () {
-                Navigator.pushNamed(context, '/request', arguments: student);
-              },
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                    ),
-                  ],
+            Tooltip(
+              message: 'Send swap request',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () {
+                  Navigator.pushNamed(context, '/request', arguments: student);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.4),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, color: Colors.white, size: 17),
+                      SizedBox(width: 3),
+                      Text(
+                        'Swap',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Icon(Icons.add, color: Colors.white, size: 20),
               ),
             ),
           ],

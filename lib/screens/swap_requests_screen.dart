@@ -335,6 +335,8 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
     required IconData icon,
     required String message,
     VoidCallback? onRetry,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     return Center(
       child: Padding(
@@ -342,16 +344,25 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppColors.textMuted, size: 36),
+            Icon(icon, color: AppColors.textMuted, size: 40),
             const SizedBox(height: 12),
             Text(
               message,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: AppColors.textSecondary,
-                fontSize: 14,
+                fontSize: 14.5,
+                height: 1.4,
               ),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: onAction,
+                icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: Text(actionLabel),
+              ),
+            ],
             if (onRetry != null) ...[
               const SizedBox(height: 12),
               TextButton.icon(
@@ -401,6 +412,8 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
             message: widget.incoming
                 ? 'You have no incoming requests yet.'
                 : 'You have not sent any requests yet.',
+            actionLabel: 'Find Skill Matches',
+            onAction: () => Navigator.pushNamed(context, '/match'),
           );
         }
 

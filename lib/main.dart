@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 
+import 'screens/admin_dashboard_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
@@ -59,6 +60,125 @@ class SkillSwapApp extends StatelessWidget {
           elevation: 0,
           centerTitle: true,
           foregroundColor: Colors.white,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFF2B2954),
+            disabledForegroundColor: AppColors.textSecondary,
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.accentCyan,
+            backgroundColor: const Color(0xB3161536),
+            disabledForegroundColor: AppColors.textMuted,
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            side: const BorderSide(color: Color(0x9938E8FF), width: 1.4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.accentCyan,
+            disabledForegroundColor: AppColors.textMuted,
+            minimumSize: const Size(0, 42),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0x99161536),
+          labelStyle: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 14,
+          ),
+          hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 14),
+          errorStyle: const TextStyle(
+            color: Color(0xFFFF8A8A),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(
+              color: AppColors.cardBorder,
+              width: 1.2,
+            ),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(
+              color: AppColors.cardBorder,
+              width: 1.2,
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(
+              color: AppColors.accentCyan,
+              width: 1.8,
+            ),
+          ),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: AppColors.cardBg,
+          contentTextStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            height: 1.35,
+          ),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: AppColors.cardBorder),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: AppColors.cardBorder),
+          ),
+          titleTextStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 19,
+            fontWeight: FontWeight.bold,
+          ),
+          contentTextStyle: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+        tooltipTheme: TooltipThemeData(
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.accentCyan),
+          ),
+          textStyle: const TextStyle(color: Colors.white, fontSize: 12.5),
         ),
       ),
 
@@ -120,11 +240,20 @@ class SkillSwapApp extends StatelessWidget {
         },
         '/messages': (context) =>
             const VerifiedUserGate(child: MessagesScreen()),
-        '/rating': (context) => const VerifiedUserGate(child: RatingScreen()),
+        '/rating': (context) {
+          final arguments = ModalRoute.of(context)?.settings.arguments;
+          return VerifiedUserGate(
+            child: RatingScreen(
+              args: arguments is RatingScreenArgs ? arguments : null,
+            ),
+          );
+        },
         '/edit-profile': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
         '/add-skill': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
+        '/admin': (context) =>
+            const VerifiedUserGate(child: AdminDashboardScreen()),
       },
     );
   }

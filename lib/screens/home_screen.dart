@@ -244,43 +244,296 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // Interactive notifications modal sheet
+  // Interactive notifications & quick-activity modal sheet
   void _showNotificationsSheet() {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF131230),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) {
-        return const Padding(
-          padding: EdgeInsets.all(20),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Activity & Updates',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Jump directly to your live swap requests, chats, and sessions.',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Divider(color: AppColors.cardBorder),
+                ListTile(
+                  leading: const Icon(
+                    Icons.swap_horiz_rounded,
+                    color: AppColors.accentCyan,
+                  ),
+                  title: const Text(
+                    'Swap Requests',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Review incoming requests or check your sent requests',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.pushNamed(context, '/swap-requests');
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.event_available_outlined,
+                    color: AppColors.accentPink,
+                  ),
+                  title: const Text(
+                    'Upcoming Sessions',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'See scheduled skill-swap sessions or rate completed ones',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.pushNamed(context, '/schedule');
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    color: AppColors.accentGold,
+                  ),
+                  title: const Text(
+                    'Messages',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Chat with accepted skill-swap partners',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.pushNamed(context, '/messages');
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // Step-by-step guide modal for new users of all ages
+  void _showHowItWorksSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF131230),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.help_outline_rounded,
+                      color: AppColors.accentCyan,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'How SkillSwap Works',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close guide',
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Exchange knowledge in 3 simple steps — no money needed:',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _buildGuideStep(
+                  number: '1',
+                  title: 'Add your skills',
+                  description:
+                      'Open "My Skills" and list at least one skill you can teach and one skill you want to learn.',
+                  color: AppColors.accentCyan,
+                ),
+                const SizedBox(height: 12),
+                _buildGuideStep(
+                  number: '2',
+                  title: 'Find a match & send a request',
+                  description:
+                      'Tap "Matches" or any student card to view their profile, then tap "Send Request".',
+                  color: AppColors.accentGold,
+                ),
+                const SizedBox(height: 12),
+                _buildGuideStep(
+                  number: '3',
+                  title: 'Accept, chat, schedule & rate',
+                  description:
+                      'Once a request is accepted, live chat and session scheduling unlock automatically.',
+                  color: AppColors.accentPink,
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          Navigator.pushNamed(context, '/edit-profile');
+                        },
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('My Skills'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          Navigator.pushNamed(context, '/match');
+                        },
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                        label: const Text('Find Matches'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildGuideStep({
+    required String number,
+    required String title,
+    required String description,
+    required Color color,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.18),
+            shape: BoxShape.circle,
+            border: Border.all(color: color),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            number,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Notifications',
-                style: TextStyle(
+                title,
+                style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 18,
+                  fontSize: 15,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              Divider(color: AppColors.cardBorder),
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: Text(
-                    'No new notifications',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
+              const SizedBox(height: 3),
+              Text(
+                description,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
                 ),
               ),
             ],
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 
@@ -411,26 +664,31 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 12),
-          if (UserSession.currentUser.teachSkills.isEmpty &&
-              UserSession.currentUser.learnSkills.isEmpty &&
-              UserSession.currentUser.teaches.trim().isEmpty &&
-              UserSession.currentUser.wants.trim().isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TextButton.icon(
-                onPressed: () => Navigator.pushNamed(context, '/edit-profile'),
-                icon: const Icon(Icons.add),
-                label: const Text('Add your skills to get matches'),
-              ),
-            ),
 
-          // Top Bar: App title, Notification Bell, User Avatar (opens Drawer)
+          // Top Bar: Menu, App title, Notification Bell, User Avatar
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Logo & App Name
+              // Menu button + Logo & App Name
               Row(
                 children: [
+                  IconButton(
+                    tooltip: 'Open navigation menu',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 38,
+                    ),
+                    icon: const Icon(
+                      Icons.menu_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                    onPressed: () {
+                      _scaffoldKey.currentState?.openDrawer();
+                    },
+                  ),
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
@@ -455,10 +713,21 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              // Notification Bell & Yahya Avatar
+              // Help Guide, Notification Bell & User Avatar
               Row(
                 children: [
                   IconButton(
+                    key: const ValueKey('homeHelpButton'),
+                    tooltip: 'How SkillSwap works',
+                    icon: const Icon(
+                      Icons.help_outline_rounded,
+                      color: AppColors.accentCyan,
+                      size: 24,
+                    ),
+                    onPressed: _showHowItWorksSheet,
+                  ),
+                  IconButton(
+                    tooltip: 'Activity & updates',
                     icon: const Icon(
                       Icons.notifications_outlined,
                       color: Colors.white,
@@ -467,15 +736,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: _showNotificationsSheet,
                   ),
                   const SizedBox(width: 4),
-                  // User Avatar: Clicking opens Drawer
-                  UserAvatar(
-                    name: UserSession.currentUser.name,
-                    image: UserSession.currentUser.image,
-                    radius: 18,
-                    showGlow: true,
-                    onTap: () {
-                      _scaffoldKey.currentState?.openDrawer();
-                    },
+                  Tooltip(
+                    message: 'Open profile menu',
+                    child: UserAvatar(
+                      name: UserSession.currentUser.name,
+                      image: UserSession.currentUser.image,
+                      radius: 18,
+                      showGlow: true,
+                      onTap: () {
+                        _scaffoldKey.currentState?.openDrawer();
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -483,11 +754,77 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 18),
 
+          if (UserSession.currentUser.teachSkills.isEmpty &&
+              UserSession.currentUser.learnSkills.isEmpty &&
+              UserSession.currentUser.teaches.trim().isEmpty &&
+              UserSession.currentUser.wants.trim().isEmpty) ...[
+            Container(
+              key: const ValueKey('homeOnboardingCard'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: AppColors.glassBoxDecoration(radius: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome,
+                        color: AppColors.accentCyan,
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Complete your profile to get matches',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Add at least one skill you can teach and one you want to learn so SkillSwap can match you with peers.',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () async {
+                        await Navigator.pushNamed(context, '/edit-profile');
+                        if (mounted) setState(() {});
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add your skills to get matches'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // Dynamic Greeting Header based on DateTime.now().hour and logged-in user
           Text(
             '${_getDynamicGreeting()}, ${UserSession.currentUser.name.split(' ').first} 👋',
             style: const TextStyle(
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: FontWeight.bold,
               color: Colors.white,
             ),
@@ -495,9 +832,9 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 4),
           const Text(
             'What skill do you want to learn today?',
-            style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
 
           // Search Bar TextField with onChanged listener
           Container(
@@ -553,7 +890,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // Featured Card: "Exchange Skills Not Money"
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               gradient: AppColors.bannerGradient,
               borderRadius: BorderRadius.circular(20),
@@ -593,18 +930,59 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 // 3D high-five image
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                   child: Image.asset(
                     'assets/images/highfive.jpg',
-                    width: 96,
-                    height: 96,
+                    width: 72,
+                    height: 72,
                     fit: BoxFit.cover,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 12),
+
+          // Quick Actions Bar for immediate new-user discoverability
+          Row(
+            children: [
+              _buildQuickActionButton(
+                key: const ValueKey('homeQuickActionMatches'),
+                label: 'Matches',
+                icon: Icons.auto_awesome_outlined,
+                color: AppColors.accentGold,
+                onTap: () => Navigator.pushNamed(context, '/match'),
+              ),
+              const SizedBox(width: 8),
+              _buildQuickActionButton(
+                key: const ValueKey('homeQuickActionRequests'),
+                label: 'Requests',
+                icon: Icons.swap_horiz_rounded,
+                color: AppColors.accentCyan,
+                onTap: () => Navigator.pushNamed(context, '/swap-requests'),
+              ),
+              const SizedBox(width: 8),
+              _buildQuickActionButton(
+                key: const ValueKey('homeQuickActionSessions'),
+                label: 'Sessions',
+                icon: Icons.event_available_outlined,
+                color: AppColors.accentPink,
+                onTap: () => Navigator.pushNamed(context, '/schedule'),
+              ),
+              const SizedBox(width: 8),
+              _buildQuickActionButton(
+                key: const ValueKey('homeQuickActionSkills'),
+                label: 'My Skills',
+                icon: Icons.edit_outlined,
+                color: AppColors.primaryLight,
+                onTap: () async {
+                  await Navigator.pushNamed(context, '/edit-profile');
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
 
           // Section 1: Popular Categories (with "See All")
           Row(
@@ -665,7 +1043,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
 
           // Section 2: Students to Discover
           Row(
@@ -694,9 +1072,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildFeaturedStudent(students),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
 
           // Section 3: Available Students Title
           Text(
@@ -834,6 +1212,50 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildQuickActionButton({
+    required Key key,
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            decoration: BoxDecoration(
+              color: const Color(0x80161536),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: color, size: 22),
+                const SizedBox(height: 5),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   // Helper widget function for category card
   Widget _buildCategoryTile(String title, IconData icon, Color color) {
     final isSelected = _selectedCategories.contains(title);
@@ -910,10 +1332,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         unselectedLabelStyle: const TextStyle(fontSize: 12),
         onTap: (index) {
-          setState(() {
-            _currentTabIndex = index;
-          });
-          if (index == 1) {
+          if (index == 0) {
+            setState(() => _currentTabIndex = 0);
+          } else if (index == 1) {
             Navigator.pushNamed(context, '/search');
           } else if (index == 2) {
             Navigator.pushNamed(context, '/messages');

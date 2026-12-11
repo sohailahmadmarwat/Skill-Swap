@@ -7,7 +7,7 @@ class AppColors {
   static const Color background = Color(0xFF0B0B1E);
   static const Color surface = Color(0xFF13132B);
   static const Color cardBg = Color(0xFF181738);
-  static const Color cardBorder = Color(0xFF2E2C60);
+  static const Color cardBorder = Color(0xFF3E3B7A);
 
   // Vibrant neon brand gradients & primary colors
   static const Color primary = Color(0xFF6C5CE7);
@@ -17,10 +17,10 @@ class AppColors {
   static const Color accentPink = Color(0xFFFF477E);
   static const Color accentGold = Color(0xFFFFC048);
 
-  // Text & neutral colors
+  // Text & neutral colors (WCAG AA high-contrast on dark backgrounds)
   static const Color textPrimary = Colors.white;
-  static const Color textSecondary = Color(0xFF9E9EC2);
-  static const Color textMuted = Color(0xFF63658A);
+  static const Color textSecondary = Color(0xFFC8CBE6);
+  static const Color textMuted = Color(0xFF9FA4C8);
 
   // Neon gradient used for primary CTAs and active states
   static const LinearGradient primaryGradient = LinearGradient(

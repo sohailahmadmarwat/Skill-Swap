@@ -272,7 +272,16 @@ class _MatchingScreenState extends State<MatchingScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        title: const Text(
+          'Mutual Matches',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
@@ -314,20 +323,25 @@ class _MatchingScreenState extends State<MatchingScreen> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            const Text(
-                              "It's a Match!",
-                              style: TextStyle(
-                                fontSize: 28,
+                            Text(
+                              matches.isNotEmpty
+                                  ? "It's a Match!"
+                                  : 'Find Your Skill Matches',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 26,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.white,
                                 letterSpacing: 0.5,
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              'You both have skills to exchange',
+                            Text(
+                              matches.isNotEmpty
+                                  ? 'You both have skills to exchange'
+                                  : 'Students who teach what you want to learn and want what you teach',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textSecondary,
                               ),
@@ -349,6 +363,11 @@ class _MatchingScreenState extends State<MatchingScreen> {
                                         user.learnSkillsNeedKeyRefresh
                                     ? 'Save your profile to refresh skill matching.'
                                     : 'Add teaching and learning skills to find mutual matches.',
+                                actionLabel: 'Set Up My Skills',
+                                onAction: () => Navigator.pushNamed(
+                                  context,
+                                  '/edit-profile',
+                                ),
                               )
                             else if (_loadError == null &&
                                 _otherProfiles.isEmpty)
@@ -409,11 +428,15 @@ class _MatchingScreenState extends State<MatchingScreen> {
     ),
   );
 
-  Widget _buildEmptyNotice(String message) => Padding(
+  Widget _buildEmptyNotice(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
     child: Column(
       children: [
-        Icon(
+        const Icon(
           Icons.people_outline_rounded,
           color: AppColors.textMuted,
           size: 44,
@@ -424,6 +447,22 @@ class _MatchingScreenState extends State<MatchingScreen> {
           textAlign: TextAlign.center,
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
         ),
+        if (actionLabel != null && onAction != null) ...[
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: onAction,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(actionLabel),
+          ),
+        ],
         const SizedBox(height: 8),
         TextButton.icon(
           onPressed: _refreshProfiles,
@@ -511,7 +550,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
-            height: 48,
+            height: 50,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: AppColors.primaryGradient,
@@ -523,6 +562,46 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     offset: const Offset(0, 3),
                   ),
                 ],
+              ),
+              child: ElevatedButton.icon(
+                key: ValueKey('matchingSendRequest-${student.id}'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () => Navigator.pushNamed(
+                  context,
+                  '/request',
+                  arguments: student,
+                ),
+                icon: const Icon(
+                  Icons.swap_horiz_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                label: const Text(
+                  'Send Swap Request',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x80161536),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.cardBorder),
               ),
               child: ElevatedButton(
                 key: ValueKey('matchingChatDisabled-${student.id}'),
@@ -537,7 +616,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                 onPressed: null,
                 child: const Text(
                   'Chat after request acceptance',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
               ),
             ),
@@ -548,7 +627,9 @@ class _MatchingScreenState extends State<MatchingScreen> {
             height: 46,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.cardBorder, width: 1.2),
+                backgroundColor: const Color(0xB3161536),
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0x9938E8FF), width: 1.3),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -559,7 +640,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
+                  color: Colors.white,
                 ),
               ),
             ),

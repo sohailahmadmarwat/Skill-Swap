@@ -5,6 +5,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../models/student.dart';
 import '../models/user_session.dart';
+import '../utils/skill_names.dart';
 import 'cloud_firestore_services.dart';
 
 class UnverifiedGoogleAccountException implements Exception {
@@ -219,6 +220,10 @@ class FirebaseAuthService {
     final existing = await _firestore.getPublicProfile(user.uid);
     if (existing != null) {
       await _firestore.ensurePrivateUser(user.uid, email: user.email);
+      if (existing.teachSkillsNeedKeyRefresh ||
+          existing.learnSkillsNeedKeyRefresh) {
+        return _refreshProfileSkillKeys(user.uid, existing);
+      }
       return existing;
     }
 
@@ -233,6 +238,33 @@ class FirebaseAuthService {
       image: user.photoURL,
     );
     return _firestore.createUserProfile(user.uid, profile, email: user.email);
+  }
+
+  Future<Student> _refreshProfileSkillKeys(String uid, Student existing) async {
+    try {
+      final cleanTeach = cleanSkillNames(existing.teachSkills);
+      final cleanLearn = cleanSkillNames(existing.learnSkills);
+      final updated = Student(
+        id: uid,
+        name: existing.name,
+        department: existing.department,
+        teaches: cleanTeach.isNotEmpty ? cleanTeach.first : '',
+        wants: cleanLearn.isNotEmpty ? cleanLearn.first : '',
+        rating: existing.rating,
+        reviews: existing.reviews,
+        teachSkills: cleanTeach,
+        learnSkills: cleanLearn,
+        teachSkillKeys: skillNameKeys(cleanTeach),
+        learnSkillKeys: skillNameKeys(cleanLearn),
+        bio: existing.bio,
+        image: existing.image,
+        coverPhoto: existing.coverPhoto,
+      );
+      await _firestore.updateUserProfile(uid, updated);
+      return updated;
+    } catch (_) {
+      return existing;
+    }
   }
 
   Student _newProfile({
