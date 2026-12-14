@@ -17,6 +17,10 @@ class AppColors {
   static const Color accentPink = Color(0xFFFF477E);
   static const Color accentGold = Color(0xFFFFC048);
 
+  // Destructive actions (Log out, Block, Cancel session). Filled with white
+  // text this is ~5.6:1, unlike Colors.redAccent (~3.4:1) which fails WCAG AA.
+  static const Color danger = Color(0xFFC62828);
+
   // Text & neutral colors (WCAG AA high-contrast on dark backgrounds)
   static const Color textPrimary = Colors.white;
   static const Color textSecondary = Color(0xFFC8CBE6);

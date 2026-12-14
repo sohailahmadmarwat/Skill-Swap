@@ -114,7 +114,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final previous = _latestMessages[conversationId];
     if (hadPreviousValue &&
         previous?.id == message?.id &&
-        previous?.text == message?.text) {
+        previous?.preview == message?.preview) {
       return;
     }
 
@@ -129,7 +129,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final otherUid = _otherUid(conversation);
     if (otherUid == null) return false;
     final name = _profiles[otherUid]?.name.toLowerCase() ?? '';
-    final message = _latestMessages[conversation.id]?.text.toLowerCase() ?? '';
+    final message =
+        _latestMessages[conversation.id]?.preview.toLowerCase() ?? '';
     return name.contains(_query) || message.contains(_query);
   }
 
@@ -298,7 +299,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               : messageSnapshot.connectionState == ConnectionState.waiting &&
                     !messageSnapshot.hasData
               ? 'Loading latest message...'
-              : latest?.text ?? 'No messages yet';
+              : latest?.preview ?? 'No messages yet';
 
           return FutureBuilder<Student?>(
             future: profileFuture,

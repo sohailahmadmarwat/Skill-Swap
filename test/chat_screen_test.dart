@@ -297,13 +297,15 @@ void main() {
       await pumpUi(tester);
 
       final sendButton = find.byKey(const ValueKey('chatSendButton'));
-      expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
+      // With nothing to send, the same spot offers a voice message instead.
+      expect(sendButton, findsNothing);
+      expect(find.byKey(const ValueKey('chatVoiceButton')), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('chatMessageInput')),
         '   ',
       );
       await tester.pump();
-      expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
+      expect(sendButton, findsNothing);
       expect(service.sentTexts, isEmpty);
 
       service.sendCompleter = Completer<void>();

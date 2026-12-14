@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+
+import '../config/app_info.dart';
+import '../theme/colors.dart';
+
+typedef LegalSection = ({String title, String body});
+
+const legalUpdated = '14 December 2026';
+
+// Keep these in step with web/privacy.html and web/terms.html.
+const privacySections = <LegalSection>[
+  (
+    title: 'What we collect',
+    body:
+        'Your name, email address and department or year; the skills you teach '
+        'and want to learn; your bio and photos if you add them; your swap '
+        'requests, messages, sessions, ratings and reports; the photos, voice '
+        'messages and documents you send in chats; the time and length of '
+        'calls; and, if you turn on notifications, a device token.',
+  ),
+  (
+    title: 'How it is used',
+    body:
+        'To sign you in, show your profile to other verified students, match '
+        'skills, and let accepted partners chat, schedule and rate sessions. '
+        'SkillSwap does not show ads and does not sell your data.',
+  ),
+  (
+    title: 'Who can see it',
+    body:
+        'Your profile, photos and the ratings you give and receive are visible '
+        'to signed-in students with a verified email. Your email address is '
+        'not shown on your profile. Messages and files are visible only to '
+        'the two students in the chat. Calls are encrypted between the two '
+        'devices and are not recorded; each device can see the network '
+        'address of the other during a call. Administrators can see reports, requests, '
+        'sessions and ratings to keep the service safe.',
+  ),
+  (
+    title: 'Where it is stored',
+    body:
+        'Data is stored with Google Firebase (Authentication, Cloud Firestore '
+        'and Cloud Storage), which also delivers notifications. Recent searches, saved filters and favourites '
+        'stay on your device.',
+  ),
+  (
+    title: 'Deleting your data',
+    body:
+        'Open the menu, then Account & Privacy, then Delete account. This '
+        'removes your sign-in, profile, photos, private record and block list, '
+        'and closes pending requests and upcoming sessions. Messages, answered '
+        'files you sent, requests, past sessions, ratings and reports are kept for the other '
+        'student and for safety, without your profile attached.',
+  ),
+  (title: 'Contact', body: 'Privacy questions or requests: $supportEmail'),
+];
+
+const termsSections = <LegalSection>[
+  (
+    title: 'Using SkillSwap',
+    body:
+        'SkillSwap helps students exchange skills without payment. Use your '
+        'real name, keep your profile accurate and keep your sign-in private.',
+  ),
+  (
+    title: 'Be respectful',
+    body:
+        'Do not harass, threaten, spam, impersonate others, or post illegal or '
+        'inappropriate content. Use Report and Block if someone does.',
+  ),
+  (
+    title: 'Sessions',
+    body:
+        'Sessions are arranged between students. SkillSwap does not check '
+        'qualifications or supervise sessions. Meet in public or online, and '
+        'cancel in good time if you cannot attend.',
+  ),
+  (
+    title: 'Moderation',
+    body:
+        'Administrators may remove profiles or ratings and suspend accounts '
+        'that break these terms.',
+  ),
+  (
+    title: 'Ending your use',
+    body:
+        'You can delete your account at any time in Account & Privacy. The '
+        'service is provided as it is and may change or stop.',
+  ),
+  (title: 'Contact', body: 'Questions about these terms: $supportEmail'),
+];
+
+class LegalScreen extends StatelessWidget {
+  const LegalScreen.privacy({super.key})
+    : title = 'Privacy Policy',
+      sections = privacySections;
+
+  const LegalScreen.terms({super.key})
+    : title = 'Terms of Use',
+      sections = termsSections;
+
+  final String title;
+  final List<LegalSection> sections;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.background,
+    appBar: AppBar(title: Text(title)),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        const Text(
+          'Last updated $legalUpdated',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        ),
+        for (final section in sections) ...[
+          const SizedBox(height: 20),
+          Semantics(
+            header: true,
+            child: Text(
+              section.title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SelectableText(
+            section.body,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 14.5,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}

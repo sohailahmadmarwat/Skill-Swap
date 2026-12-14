@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+    show debugPrint, defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -7,6 +7,9 @@ import '../models/student.dart';
 import '../models/user_session.dart';
 import '../utils/skill_names.dart';
 import 'cloud_firestore_services.dart';
+import 'firebase_storage_service.dart';
+import 'push_notifications.dart';
+import 'user_preferences.dart';
 
 class UnverifiedGoogleAccountException implements Exception {
   const UnverifiedGoogleAccountException();
@@ -78,6 +81,15 @@ class FirebaseAuthService {
       );
     }
 
+    final userCredential = await _auth.signInWithCredential(
+      await _googleCredential(),
+    );
+    return _loadGoogleProfile(
+      _requireUser(userCredential.user, 'Google signed-in'),
+    );
+  }
+
+  Future<AuthCredential> _googleCredential() async {
     _googleSignInInitialization ??= _googleSignIn.initialize(
       clientId: _googleClientId.isEmpty ? null : _googleClientId,
       serverClientId: _googleServerClientId.isEmpty
@@ -92,11 +104,38 @@ class FirebaseAuthService {
       throw StateError('Google Sign-In returned no ID token.');
     }
 
-    final credential = GoogleAuthProvider.credential(idToken: idToken);
-    final userCredential = await _auth.signInWithCredential(credential);
-    return _loadGoogleProfile(
-      _requireUser(userCredential.user, 'Google signed-in'),
-    );
+    return GoogleAuthProvider.credential(idToken: idToken);
+  }
+
+  /// True when deleting the account must be confirmed with a password rather
+  /// than by signing in with Google again.
+  bool get usesPassword =>
+      _auth.currentUser?.providerData.any(
+        (provider) => provider.providerId == EmailAuthProvider.PROVIDER_ID,
+      ) ??
+      false;
+
+  /// Confirms identity first, so nothing is erased unless the final step
+  /// (removing the sign-in itself) is also allowed.
+  Future<void> deleteAccount({String? password}) async {
+    final user = _requireUser(_auth.currentUser, 'signed-in');
+    if (usesPassword) {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(
+          email: user.email ?? '',
+          password: password ?? '',
+        ),
+      );
+    } else if (kIsWeb) {
+      await user.reauthenticateWithPopup(GoogleAuthProvider());
+    } else {
+      await user.reauthenticateWithCredential(await _googleCredential());
+    }
+    await FirebaseStorageService(auth: _auth).deleteProfileImages(user.uid);
+    await _firestore.deleteCurrentUserData();
+    await user.delete();
+    await UserPreferences.instance.eraseLocalData();
+    UserSession.clear();
   }
 
   Future<Student> _loadGoogleProfile(User user) async {
@@ -197,6 +236,14 @@ class FirebaseAuthService {
   }
 
   Future<void> signOut() async {
+    try {
+      await PushNotifications.instance.unregisterDevice().timeout(
+        const Duration(seconds: 5),
+      );
+    } catch (error) {
+      // Being offline must never stop someone from signing out.
+      debugPrint('Push token not removed: $error');
+    }
     await _auth.signOut();
     UserSession.clear();
   }

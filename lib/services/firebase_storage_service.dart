@@ -25,6 +25,17 @@ class FirebaseStorageService {
   Future<String> uploadCoverPhoto(String uid, XFile file) =>
       _uploadProfileImage(uid, file, objectName: 'cover');
 
+  /// Deletes the avatar and cover photo; photos that do not exist are skipped.
+  Future<void> deleteProfileImages(String uid) async {
+    for (final name in const ['avatar', 'cover']) {
+      try {
+        await _storage.ref('profile_photos/$uid/$name').delete();
+      } on FirebaseException catch (error) {
+        if (error.code != 'object-not-found') rethrow;
+      }
+    }
+  }
+
   Future<String> _uploadProfileImage(
     String uid,
     XFile file, {

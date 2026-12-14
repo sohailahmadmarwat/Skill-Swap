@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/scheduled_session.dart';
@@ -10,7 +9,11 @@ import '../models/swap_request.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
+import '../utils/friendly_errors.dart';
 import '../utils/local_time_resolution.dart';
+import '../widgets/confirm_dialog.dart';
+import 'call_screen.dart';
+import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
 import 'rating_screen.dart';
 
@@ -33,6 +36,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Stream<List<ScheduledSession>>? _sessionsStream;
   Future<SwapRequest>? _requestFuture;
   Object? _streamCreationError;
+
+  /// Latest snapshot of all my sessions, used to prevent double booking.
+  List<ScheduledSession> _latestSessions = const [];
 
   @override
   void initState() {
@@ -96,6 +102,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Future<void> _openProposalForm({
     required String requestId,
     String? rescheduledFromSessionId,
+    ScheduledSession? rebookFrom,
   }) async {
     try {
       final request = await _service.getAcceptedSwapRequestForScheduling(
@@ -110,12 +117,20 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           service: _service,
           request: request,
           rescheduledFromSessionId: rescheduledFromSessionId,
+          existingSessions: _latestSessions,
+          initialStart: rebookFrom == null
+              ? null
+              : _nextSameSlot(rebookFrom.startsAt),
+          initialDurationMinutes: rebookFrom?.durationMinutes,
         ),
       );
       if (submitted == true && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Session proposal sent.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Session proposal sent.'),
+            duration: Duration(seconds: 4),
+          ),
+        );
       }
     } catch (error) {
       if (!mounted) return;
@@ -125,15 +140,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
   }
 
-  String _actionError(Object error) {
-    if (error is FirebaseException) {
-      return error.code == 'permission-denied' ||
-              error.code == 'unauthenticated'
-          ? 'Only participants in an accepted request can manage this session.'
-          : 'Could not update the session (${error.code}). Check your connection.';
+  String _actionError(Object error) =>
+      friendlyError(error, action: 'open scheduling for this swap');
+
+  /// Quick rebooking: same weekday and time, the next time it is in the future.
+  static DateTime _nextSameSlot(DateTime previousStartUtc) {
+    final previous = previousStartUtc.toLocal();
+    final now = DateTime.now();
+    var candidate = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      previous.hour,
+      previous.minute,
+    );
+    while (candidate.weekday != previous.weekday || !candidate.isAfter(now)) {
+      candidate = DateTime(
+        candidate.year,
+        candidate.month,
+        candidate.day + 1,
+        previous.hour,
+        previous.minute,
+      );
     }
-    if (error is StateError || error is ArgumentError) return error.toString();
-    return 'Could not update the session. Please retry.';
+    return candidate;
   }
 
   Future<void> _openRating(ScheduledSession session, Student? peer) async {
@@ -172,8 +202,29 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           Navigator.pop(context);
           _openRating(session, peer);
         },
+        onBookAgain: () {
+          Navigator.pop(context);
+          _openProposalForm(requestId: session.requestId, rebookFrom: session);
+        },
       ),
     );
+  }
+
+  /// An already accepted session that overlaps [session], if any. The session
+  /// being replaced by a reschedule does not count.
+  ScheduledSession? _acceptedClashFor(ScheduledSession session) {
+    for (final other in _latestSessions) {
+      if (other.status != ScheduledSessionStatus.accepted ||
+          other.id == session.id ||
+          other.id == session.rescheduledFromSessionId) {
+        continue;
+      }
+      if (other.startsAt.isBefore(session.endsAt) &&
+          other.endsAt.isAfter(session.startsAt)) {
+        return other;
+      }
+    }
+    return null;
   }
 
   Future<void> _changeSessionStatus(
@@ -182,6 +233,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   ) async {
     switch (action) {
       case _SessionAction.accept:
+        final clash = _acceptedClashFor(session);
+        if (clash != null) {
+          throw _DoubleBookingException(
+            'Double booking: this overlaps your accepted session on '
+            '${_dateLabelLong(clash.startsAt)} at '
+            '${_timeLabel(clash.startsAt)}. Reschedule one of them first.',
+          );
+        }
         await _service.acceptScheduledSession(session.id);
       case _SessionAction.decline:
         await _service.declineScheduledSession(session.id);
@@ -241,11 +300,36 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(requestId == null ? 'My Sessions' : 'Schedule Sessions'),
       ),
+      // The main action sits at the bottom, within thumb reach.
+      bottomNavigationBar: requestId == null
+          ? null
+          : FutureBuilder<SwapRequest>(
+              future: _requestFuture,
+              builder: (context, snapshot) {
+                final request = snapshot.data;
+                if (request == null) return const SizedBox.shrink();
+                return SafeArea(
+                  minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: ElevatedButton.icon(
+                    key: const ValueKey('proposeSessionButton'),
+                    onPressed: () => _openProposalForm(requestId: request.id),
+                    icon: const Icon(Icons.add_alarm_outlined),
+                    label: const Text('Propose a session'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                  ),
+                );
+              },
+            ),
       body: _streamCreationError != null
           ? _state(
               icon: Icons.error_outline,
@@ -305,7 +389,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           );
         }
 
-        final sessions = (snapshot.data ?? const <ScheduledSession>[])
+        _latestSessions = snapshot.data ?? const <ScheduledSession>[];
+        final sessions = _latestSessions
             .where(
               (session) => request == null || session.requestId == request.id,
             )
@@ -410,19 +495,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            key: const ValueKey('proposeSessionButton'),
-            onPressed: () => _openProposalForm(requestId: request.id),
-            icon: const Icon(Icons.add_alarm_outlined),
-            label: const Text('Propose a session'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-            ),
-          ),
+        const SizedBox(height: 6),
+        const Text(
+          'Tap "Propose a session" below to suggest a day and time.',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
         ),
       ],
     ),
@@ -521,13 +597,24 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       DateTime.now().toUtc(),
                     )) ...[
                       const SizedBox(height: 6),
-                      const Text(
-                        'Tap to rate',
-                        style: TextStyle(
-                          color: AppColors.accentGold,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.star_outline_rounded,
+                            color: AppColors.accentGold,
+                            size: 13,
+                          ),
+                          SizedBox(width: 2),
+                          Text(
+                            'Tap to rate',
+                            style: TextStyle(
+                              color: AppColors.accentGold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -540,33 +627,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
-  Widget _statusChip(ScheduledSession session) {
-    final isCompleted = session.isCompletedAt(DateTime.now().toUtc());
-    final color = isCompleted
-        ? AppColors.accentGold
-        : switch (session.status) {
-            ScheduledSessionStatus.pending => AppColors.accentGold,
-            ScheduledSessionStatus.accepted => AppColors.accentCyan,
-            ScheduledSessionStatus.declined => AppColors.accentPink,
-            ScheduledSessionStatus.cancelled => AppColors.textMuted,
-          };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Text(
-        isCompleted ? 'Completed' : _statusLabel(session.status),
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
+  Widget _statusChip(ScheduledSession session) =>
+      StatusBadge(_appStatusFor(session));
 }
 
 enum _SessionAction { accept, decline, cancel }
@@ -580,8 +642,10 @@ class _SessionDetailsSheet extends StatefulWidget {
     required this.onAction,
     required this.onReschedule,
     required this.onRate,
+    required this.onBookAgain,
   });
 
+  final VoidCallback onBookAgain;
   final ScheduledSession session;
   final String currentUid;
   final Future<void> Function(_SessionAction action) onAction;
@@ -600,6 +664,22 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
 
   Future<void> _runAction(_SessionAction action) async {
     if (_processing) return;
+    // Error prevention: cancelling or declining needs an explicit confirm.
+    if (action != _SessionAction.accept) {
+      final isCancel = action == _SessionAction.cancel;
+      final confirmed = await showConfirmDialog(
+        context,
+        title: isCancel ? 'Cancel this session?' : 'Decline this proposal?',
+        message: isCancel
+            ? 'Your partner will see it as Cancelled. To keep learning, you can '
+                  'choose Reschedule instead.'
+            : 'The proposed time will be marked Declined. You can propose a '
+                  'different time afterwards.',
+        confirmLabel: isCancel ? 'Cancel session' : 'Decline',
+        cancelLabel: isCancel ? 'Keep session' : 'Go back',
+      );
+      if (!confirmed || !mounted) return;
+    }
     setState(() {
       _processing = true;
       _error = null;
@@ -611,9 +691,9 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
       if (mounted) {
         setState(() {
           _processing = false;
-          _error = error is FirebaseException
-              ? 'Could not update this session (${error.code}).'
-              : error.toString();
+          _error = error is _DoubleBookingException
+              ? error.message
+              : friendlyError(error, action: 'update this session');
         });
       }
     }
@@ -641,16 +721,17 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
               children: [
                 Row(
                   children: [
-                    Expanded(
+                    const Expanded(
                       child: Text(
-                        _statusLabel(session.status),
-                        style: const TextStyle(
-                          color: AppColors.accentCyan,
+                        'Session details',
+                        style: TextStyle(
+                          color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
+                    StatusBadge(_appStatusFor(session)),
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
@@ -730,8 +811,27 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
         session.startsAt.isAfter(DateTime.now().toUtc());
     final canRate =
         isParticipant && session.isCompletedAt(DateTime.now().toUtc());
+    // Quick rebooking for any session that is finished or no longer active.
+    final canBookAgain =
+        isParticipant &&
+        (canRate ||
+            session.status == ScheduledSessionStatus.cancelled ||
+            session.status == ScheduledSessionStatus.declined);
 
-    if (!canAccept && !canDecline && !canManageAccepted && !canRate) {
+    // The call opens 10 minutes early and stays available until the end.
+    final now = DateTime.now().toUtc();
+    final canJoin =
+        isParticipant &&
+        session.status == ScheduledSessionStatus.accepted &&
+        now.isAfter(session.startsAt.subtract(const Duration(minutes: 10))) &&
+        now.isBefore(session.endsAt);
+
+    if (!canAccept &&
+        !canJoin &&
+        !canDecline &&
+        !canManageAccepted &&
+        !canRate &&
+        !canBookAgain) {
       return const SizedBox.shrink();
     }
 
@@ -746,6 +846,28 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (canJoin)
+          ElevatedButton.icon(
+            key: const ValueKey('joinSessionCallButton'),
+            onPressed: () => showCallOptions(
+              context,
+              requestId: session.requestId,
+              peerUid: session.participantUids.firstWhere(
+                (uid) => uid != widget.currentUid,
+              ),
+              peerName: peer?.name ?? 'your partner',
+              peerImage: peer?.image,
+            ),
+            icon: const Icon(Icons.videocam_outlined, size: 18),
+            label: const Text('Start session call'),
+          ),
+        if (canBookAgain)
+          OutlinedButton.icon(
+            key: const ValueKey('bookAgainButton'),
+            onPressed: widget.onBookAgain,
+            icon: const Icon(Icons.replay_rounded, size: 18),
+            label: const Text('Book again'),
+          ),
         if (canRate)
           ElevatedButton.icon(
             key: const ValueKey('rateSessionButton'),
@@ -800,11 +922,17 @@ class _SessionProposalSheet extends StatefulWidget {
     required this.service,
     required this.request,
     this.rescheduledFromSessionId,
+    this.existingSessions = const [],
+    this.initialStart,
+    this.initialDurationMinutes,
   });
 
   final CloudFirestoreService service;
   final SwapRequest request;
   final String? rescheduledFromSessionId;
+  final List<ScheduledSession> existingSessions;
+  final DateTime? initialStart;
+  final int? initialDurationMinutes;
 
   @override
   State<_SessionProposalSheet> createState() => _SessionProposalSheetState();
@@ -834,6 +962,36 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
     super.initState();
     final now = DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day + 1);
+    final initialStart = widget.initialStart;
+    if (initialStart != null) {
+      _selectedDate = DateTime(
+        initialStart.year,
+        initialStart.month,
+        initialStart.day,
+      );
+      _selectedTime = TimeOfDay.fromDateTime(initialStart);
+    }
+    final initialDuration = widget.initialDurationMinutes;
+    if (initialDuration != null && _durationOptions.contains(initialDuration)) {
+      _durationMinutes = initialDuration;
+    }
+  }
+
+  /// Error prevention: another active session of mine that overlaps.
+  ScheduledSession? _clashFor(DateTime? startsAtUtc) {
+    if (startsAtUtc == null) return null;
+    final endsAt = startsAtUtc.add(Duration(minutes: _durationMinutes));
+    for (final session in widget.existingSessions) {
+      final active =
+          session.status == ScheduledSessionStatus.pending ||
+          session.status == ScheduledSessionStatus.accepted;
+      if (!active || session.id == widget.rescheduledFromSessionId) continue;
+      if (session.startsAt.isBefore(endsAt) &&
+          session.endsAt.isAfter(startsAtUtc)) {
+        return session;
+      }
+    }
+    return null;
   }
 
   @override
@@ -933,7 +1091,14 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
     }
     if (!startsAtUtc.isAfter(DateTime.now().toUtc())) {
       setState(() {
-        _error = 'Choose a future date and time.';
+        _error = 'That time has already passed. Choose a future date and time.';
+      });
+      return;
+    }
+    final clash = _clashFor(startsAtUtc);
+    if (clash != null) {
+      setState(() {
+        _error = _clashMessage(clash);
       });
       return;
     }
@@ -966,9 +1131,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          _error = error is FirebaseException
-              ? 'Could not send this proposal (${error.code}). Check your connection.'
-              : error.toString();
+          _error = friendlyError(error, action: 'send this proposal');
         });
       }
     } finally {
@@ -984,6 +1147,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
   Widget build(BuildContext context) {
     final resolution = _localTimeResolution;
     final selectedLocalStart = _selectedLocalStart;
+    final clash = _clashFor(selectedLocalStart);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -1079,9 +1243,9 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
               ] else
                 Text(
-                  'Your device time '
-                  '(${_timeZoneLabel(selectedLocalStart!.toLocal())}); '
-                  'stored as UTC.',
+                  'Times are shown in your time zone: '
+                  '${_timeZoneLabel(selectedLocalStart!.toLocal())}. '
+                  'Your partner sees it in theirs.',
                   style: const TextStyle(
                     color: AppColors.textMuted,
                     fontSize: 11,
@@ -1091,14 +1255,39 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    'Selected: ${_timeZoneLabel(selectedLocalStart.toLocal())}; '
-                    'stored as UTC.',
+                    'Selected: ${_timeZoneLabel(selectedLocalStart.toLocal())}. '
+                    'Your partner sees it in their time zone.',
                     style: const TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 11,
                     ),
                   ),
                 ),
+              if (clash != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  key: const ValueKey('doubleBookingWarning'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.event_busy_outlined,
+                      color: AppColors.accentPink,
+                      size: 18,
+                      semanticLabel: 'Time conflict',
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _clashMessage(clash),
+                        style: const TextStyle(
+                          color: AppColors.accentPink,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               DropdownButtonFormField<int>(
                 key: const ValueKey('sessionDurationDropdown'),
@@ -1135,7 +1324,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
                 enabled: !_submitting,
               ),
-              if (_error != null) ...[
+              if (_error != null && _error != _clashMessageOrNull(clash)) ...[
                 const SizedBox(height: 4),
                 Text(
                   _error!,
@@ -1143,28 +1332,18 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
               ],
               const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  key: const ValueKey('submitSessionProposalButton'),
-                  onPressed: _submitting ? null : _submit,
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.send_outlined),
-                  label: Text(_submitting ? 'Sending...' : 'Send proposal'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+              Row(
+                children: [
+                  TextButton(
+                    key: const ValueKey('cancelSessionProposalButton'),
+                    onPressed: _submitting
+                        ? null
+                        : () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(child: _submitButton()),
+                ],
               ),
             ],
           ),
@@ -1172,10 +1351,58 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
       ),
     );
   }
+
+  String? _clashMessageOrNull(ScheduledSession? clash) =>
+      clash == null ? null : _clashMessage(clash);
+
+  String _clashMessage(ScheduledSession clash) =>
+      'Double booking: this overlaps your ${_appStatusFor(clash).label.toLowerCase()} '
+      'session on ${_dateLabelLong(clash.startsAt)} at '
+      '${_timeLabel(clash.startsAt)} (${clash.durationMinutes} min). '
+      'Pick another time or a shorter length.';
+
+  Widget _submitButton() {
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            key: const ValueKey('submitSessionProposalButton'),
+            onPressed: _submitting ? null : _submit,
+            icon: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.send_outlined),
+            label: Text(_submitting ? 'Sending...' : 'Send proposal'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-String _statusLabel(ScheduledSessionStatus status) =>
-    '${status.name[0].toUpperCase()}${status.name.substring(1)}';
+AppStatus _appStatusFor(ScheduledSession session) {
+  if (session.isCompletedAt(DateTime.now().toUtc())) return AppStatus.completed;
+  return switch (session.status) {
+    ScheduledSessionStatus.pending => AppStatus.pending,
+    ScheduledSessionStatus.accepted => AppStatus.accepted,
+    ScheduledSessionStatus.declined => AppStatus.declined,
+    ScheduledSessionStatus.cancelled => AppStatus.cancelled,
+  };
+}
+
+String _dateLabelLong(DateTime value) => _dateLabel(value);
 
 String _dateLabel(DateTime value) {
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -1212,4 +1439,10 @@ String _timeZoneLabel(DateTime value) {
   final hours = absolute.inHours.toString().padLeft(2, '0');
   final minutes = (absolute.inMinutes % 60).toString().padLeft(2, '0');
   return '${value.timeZoneName} (UTC$sign$hours:$minutes)';
+}
+
+class _DoubleBookingException implements Exception {
+  const _DoubleBookingException(this.message);
+
+  final String message;
 }

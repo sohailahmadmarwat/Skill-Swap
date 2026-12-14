@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 
+import '../models/chat_attachment.dart';
 import '../models/conversation.dart';
 import '../models/message.dart';
 import '../models/scheduled_session.dart';
@@ -289,6 +290,107 @@ class CloudFirestoreService {
 
   Future<void> rejectSwapRequest(String requestId) =>
       _updateSwapRequestStatus(requestId, SwapRequestStatus.rejected);
+
+  /// Removes a request the current user sent, while it is still unanswered.
+  Future<void> withdrawSwapRequest(String requestId) async {
+    final uid = _requireAuthenticatedUid();
+    final document = _swapRequests.doc(
+      _validatedDocumentId(requestId, 'requestId'),
+    );
+    await _firestore.runTransaction<void>((transaction) async {
+      final snapshot = await transaction.get(document);
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) {
+        throw StateError('The swap request does not exist.');
+      }
+      final request = SwapRequest.fromFirestore(snapshot.id, data);
+      if (request.senderUid != uid) {
+        throw StateError('Only the sender can withdraw a request.');
+      }
+      if (request.status != SwapRequestStatus.pending) {
+        throw StateError('Only pending swap requests can be withdrawn.');
+      }
+      transaction.delete(document);
+    });
+  }
+
+  CollectionReference<Map<String, dynamic>> _blockedUsers(String uid) =>
+      _users.doc(uid).collection('blockedUsers');
+
+  Future<Set<String>> getBlockedUserIds() async {
+    final uid = _requireAuthenticatedUid();
+    final snapshot = await _blockedUsers(uid).get();
+    return snapshot.docs.map((document) => document.id).toSet();
+  }
+
+  /// Security rules stop requests, messages and sessions between two students
+  /// as soon as either one has blocked the other.
+  Future<void> blockUser(String targetUid) async {
+    final uid = _requireAuthenticatedUid();
+    final target = _validatedDocumentId(targetUid, 'targetUid');
+    if (target == uid) throw ArgumentError('You cannot block yourself.');
+    final document = _blockedUsers(uid).doc(target);
+    if ((await document.get()).exists) return;
+    await document.set({'createdAt': FieldValue.serverTimestamp()});
+  }
+
+  Future<void> unblockUser(String targetUid) async {
+    final uid = _requireAuthenticatedUid();
+    await _blockedUsers(
+      uid,
+    ).doc(_validatedDocumentId(targetUid, 'targetUid')).delete();
+  }
+
+  /// Closes everything that still involves other students, then erases the
+  /// profile and private record. Chats, past sessions and ratings belong to
+  /// both students, so they stay but no longer show a name or photo.
+  Future<void> deleteCurrentUserData() async {
+    final uid = _requireAuthenticatedUid();
+
+    final outgoing = await _swapRequests
+        .where('senderUid', isEqualTo: uid)
+        .get();
+    for (final document in outgoing.docs) {
+      if (document.data()['status'] == SwapRequestStatus.pending.name) {
+        await withdrawSwapRequest(document.id);
+      }
+    }
+    final incoming = await _swapRequests
+        .where('receiverUid', isEqualTo: uid)
+        .get();
+    for (final document in incoming.docs) {
+      if (document.data()['status'] == SwapRequestStatus.pending.name) {
+        await rejectSwapRequest(document.id);
+      }
+    }
+
+    final sessions = await _scheduledSessions
+        .where('participantUids', arrayContains: uid)
+        .get();
+    final now = DateTime.now().toUtc();
+    for (final document in sessions.docs) {
+      final session = ScheduledSession.fromFirestore(
+        document.id,
+        document.data(),
+      );
+      if (session.status == ScheduledSessionStatus.pending) {
+        await declineScheduledSession(session.id);
+      } else if (session.status == ScheduledSessionStatus.accepted &&
+          session.startsAt.isAfter(now)) {
+        await cancelScheduledSession(session.id);
+      }
+    }
+
+    final blocked = await _blockedUsers(uid).get();
+    final devices = await _users.doc(uid).collection('devices').get();
+    for (final document in [...blocked.docs, ...devices.docs]) {
+      await document.reference.delete();
+    }
+    final batch = _firestore.batch()
+      ..delete(_publicProfiles.doc(uid))
+      ..delete(_users.doc(uid));
+    await batch.commit();
+  }
 
   Future<void> _updateSwapRequestStatus(
     String requestId,
@@ -861,12 +963,30 @@ class CloudFirestoreService {
     required String requestId,
     required String messageId,
     required String text,
+  }) => _writeMessage(requestId: requestId, messageId: messageId, text: text);
+
+  Future<String> sendAttachment({
+    required String requestId,
+    required String messageId,
+    required ChatAttachment attachment,
+  }) => _writeMessage(
+    requestId: requestId,
+    messageId: messageId,
+    text: '',
+    attachment: attachment,
+  );
+
+  Future<String> _writeMessage({
+    required String requestId,
+    required String messageId,
+    required String text,
+    ChatAttachment? attachment,
   }) async {
     final uid = _requireAuthenticatedUid();
     final conversationId = _validatedDocumentId(requestId, 'requestId');
     final validatedMessageId = _validatedDocumentId(messageId, 'messageId');
     final cleanText = text.trim();
-    if (cleanText.isEmpty ||
+    if ((cleanText.isEmpty && attachment == null) ||
         cleanText.length > ConversationMessage.maxTextLength) {
       throw ArgumentError.value(
         text,
@@ -884,7 +1004,8 @@ class CloudFirestoreService {
       if (existing.exists) {
         final data = existing.data();
         if (data == null ||
-            data.length != 3 ||
+            data.length != (attachment == null ? 3 : 4) ||
+            (data['attachment'] as Map?)?['path'] != attachment?.path ||
             data['senderUid'] != uid ||
             data['text'] != cleanText ||
             data['createdAt'] is! Timestamp) {
@@ -898,6 +1019,7 @@ class CloudFirestoreService {
       transaction.set(message, {
         'senderUid': uid,
         'text': cleanText,
+        if (attachment != null) 'attachment': attachment.toMap(),
         'createdAt': FieldValue.serverTimestamp(),
       });
     });

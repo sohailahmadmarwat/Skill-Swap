@@ -95,6 +95,9 @@ function encodeValue(value) {
   if (Array.isArray(value)) {
     return { arrayValue: { values: value.map(encodeValue) } };
   }
+  if (typeof value === 'object') {
+    return { mapValue: { fields: encodeFields(value) } };
+  }
   throw new TypeError(`Unsupported Firestore test value: ${value}`);
 }
 
@@ -2573,6 +2576,357 @@ async function adminSecurityTests(studentA, studentB, studentC) {
   });
 }
 
+async function callAndAttachmentTests(studentA, studentB, studentC, requestId) {
+  const ok = async (response) =>
+    assert.equal(response.status, 200, await response.text());
+  const createCall = (user, id, fields = {}) =>
+    commit(user.token, [
+      updateWrite('calls', id, {
+        requestId,
+        callerUid: studentA.uid,
+        calleeUid: studentB.uid,
+        video: true,
+        status: 'ringing',
+        offer: 'v=0 offer',
+        answer: '',
+        ...fields,
+      }, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+  const updateCall = (user, id, fields) =>
+    commit(user.token, [
+      updateWrite('calls', id, fields, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+  const over = (status) => ({ status, offer: '', answer: '' });
+
+  await check('only chat partners can call each other', async () => {
+    await ok(await createCall(studentA, 'call-1'));
+    await expectDenied(
+      await createCall(studentC, 'call-x', { callerUid: studentC.uid }),
+      'outsider calling',
+    );
+    await expectDenied(await createCall(studentC, 'call-y'), 'spoofed caller');
+    await expectDenied(
+      await createCall(studentA, 'call-z', { calleeUid: studentC.uid }),
+      'calling an outsider',
+    );
+    await expectDenied(await getDocument('calls', 'call-1', studentC.token), 'outsider reading');
+    await ok(await getDocument('calls', 'call-1', studentB.token));
+  });
+
+  await check('call candidates are limited to the two callers', async () => {
+    const addCandidate = (user, id, fromUid = user.uid) =>
+      commit(user.token, [
+        updateWrite('calls/call-1/candidates', id, {
+          fromUid,
+          candidate: 'candidate:1',
+          sdpMid: '0',
+          sdpMLineIndex: 0,
+        }),
+      ]);
+    await ok(await addCandidate(studentA, 'c1'));
+    await expectDenied(await addCandidate(studentC, 'c2'), 'outsider candidate');
+    await expectDenied(await addCandidate(studentB, 'c3', studentA.uid), 'spoofed candidate');
+    await expectDenied(
+      await getDocument('calls/call-1/candidates', 'c1', studentC.token),
+      'outsider reading a candidate',
+    );
+    await expectDenied(
+      await commit(studentB.token, [deleteWrite('calls/call-1/candidates', 'c1')]),
+      'deleting the other candidate',
+    );
+    await ok(await commit(studentA.token, [deleteWrite('calls/call-1/candidates', 'c1')]));
+  });
+
+  await check('calls follow their allowed steps and erase connection details', async () => {
+    await expectDenied(
+      await updateCall(studentA, 'call-1', { status: 'active', answer: 'v=0' }),
+      'caller answering',
+    );
+    await ok(await updateCall(studentB, 'call-1', { status: 'active', answer: 'v=0' }));
+    await expectDenied(
+      await updateCall(studentB, 'call-1', { status: 'ended' }),
+      'ending without erasing details',
+    );
+    await expectDenied(await updateCall(studentC, 'call-1', over('ended')), 'outsider ending');
+    await ok(await updateCall(studentA, 'call-1', over('ended')));
+    await expectDenied(
+      await updateCall(studentB, 'call-1', { status: 'active', answer: 'v=0' }),
+      'reopening a call',
+    );
+    await ok(await createCall(studentA, 'call-2'));
+    await expectDenied(await updateCall(studentB, 'call-2', over('missed')), 'callee marking missed');
+    await ok(await updateCall(studentB, 'call-2', over('declined')));
+  });
+
+  await check('notification tokens are private to their owner', async () => {
+    const save = (token) =>
+      commit(token, [
+        updateWrite(`users/${studentA.uid}/devices`, 'token-1', { platform: 'android' }, {
+          transforms: serverTimestampTransforms('updatedAt'),
+        }),
+      ]);
+    await expectDenied(await save(studentB.token), 'saving a token for someone else');
+    await ok(await save(studentA.token));
+    await expectDenied(
+      await getDocument(`users/${studentA.uid}/devices`, 'token-1', studentB.token),
+      'reading another token',
+    );
+  });
+
+  const mediaPath = (user, id) => `chat_media/${requestId}/${user.uid}/${id}`;
+  const upload = (user, path, contentType) =>
+    fetch(`${storageBase}/b/${storageBucket}/o?name=${encodeURIComponent(path)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': contentType },
+      body: Buffer.from('attachment bytes'),
+    });
+  const docx =
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+  await check('chat files can be sent and opened only by the two students', async () => {
+    await ok(await upload(studentA, mediaPath(studentA, 'file-1'), docx));
+    await ok(await upload(studentA, mediaPath(studentA, 'photo-1'), 'image/png'));
+    await ok(await upload(studentB, mediaPath(studentB, 'voice-1'), 'audio/mp4'));
+    await ok(await upload(studentA, mediaPath(studentA, 'video-1'), 'video/mp4'));
+    await expectDenied(
+      await upload(studentC, mediaPath(studentC, 'file-2'), docx),
+      'outsider upload',
+    );
+    await expectDenied(
+      await upload(studentB, mediaPath(studentA, 'file-3'), docx),
+      'upload as the other student',
+    );
+    const read = (user) =>
+      fetch(
+        `${storageBase}/b/${storageBucket}/o/${encodeURIComponent(mediaPath(studentA, 'file-1'))}?alt=media`,
+        { headers: { Authorization: `Bearer ${user.token}` } },
+      );
+    await ok(await read(studentB));
+    await expectDenied(await read(studentC), 'outsider download');
+  });
+
+  await check('chat files reject programs, web pages, and replacement', async () => {
+    for (const type of ['text/html', 'image/svg+xml', 'application/x-msdownload']) {
+      await expectDenied(await upload(studentA, mediaPath(studentA, 'bad'), type), type);
+    }
+    await expectDenied(
+      await upload(studentA, mediaPath(studentA, 'file-1'), docx),
+      'replacing a sent file',
+    );
+  });
+
+  await check('attachment messages must link to the sender\'s own file', async () => {
+    const send = (id, attachment, text = '') =>
+      commit(studentA.token, [
+        updateWrite(`conversations/${requestId}/messages`, id, {
+          senderUid: studentA.uid,
+          text,
+          ...(attachment ? { attachment } : {}),
+        }, {
+          transforms: serverTimestampTransforms('createdAt'),
+          precondition: { exists: false },
+        }),
+      ]);
+    const attachment = (id) => ({
+      kind: 'file',
+      path: mediaPath(studentA, id),
+      name: 'Notes.docx',
+      contentType: docx,
+      size: 16,
+    });
+    await ok(await send('file-1', attachment('file-1')));
+    const video = {
+      ...attachment('video-1'), kind: 'video', name: 'clip.mp4', contentType: 'video/mp4',
+      size: 90 * 1024 * 1024, durationMs: 8000,
+    };
+    await ok(await send('video-1', video));
+    await expectDenied(
+      await send('video-2', { ...video, path: mediaPath(studentA, 'video-2'), size: 101 * 1024 * 1024 }),
+      'oversized video',
+    );
+    await expectDenied(
+      await send('file-8', { ...attachment('file-8'), size: 21 * 1024 * 1024 }),
+      'oversized document',
+    );
+    await expectDenied(await send('empty', null), 'empty message');
+    await expectDenied(await send('other', attachment('file-1')), 'path of another message');
+    await expectDenied(
+      await send('file-9', { ...attachment('file-9'), kind: 'program' }),
+      'unknown kind',
+    );
+  });
+}
+
+async function blockingAndDeletionTests() {
+  const alice = await createUser();
+  const bob = await createUser();
+  for (const [user, teach, learn] of [
+    [alice, 'Dart', 'Design'],
+    [bob, 'Design', 'Dart'],
+  ]) {
+    const created = await createProfile(
+      user,
+      profileFields({
+        teachSkills: [teach],
+        learnSkills: [learn],
+        teachSkillKeys: [teach.toLowerCase()],
+        learnSkillKeys: [learn.toLowerCase()],
+      }),
+    );
+    assert.equal(created.status, 200, await created.text());
+  }
+
+  const blockPath = (user) => `users/${user.uid}/blockedUsers`;
+  const block = (user, target, token = user.token) =>
+    commit(token, [
+      updateWrite(blockPath(user), target.uid, {}, {
+        transforms: serverTimestampTransforms('createdAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+  const unblock = (user, target, token = user.token) =>
+    commit(token, [deleteWrite(blockPath(user), target.uid)]);
+  const sendRequest = (id) =>
+    commit(alice.token, [
+      updateWrite('swapRequests', id, {
+        senderUid: alice.uid,
+        receiverUid: bob.uid,
+        offeredSkill: 'Dart',
+        requestedSkill: 'Design',
+        offeredSkillKey: 'dart',
+        requestedSkillKey: 'design',
+        status: 'pending',
+      }, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+  const answer = (id, status) =>
+    commit(bob.token, [
+      updateWrite('swapRequests', id, { status }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+  const sendMessage = (user, requestId) =>
+    commit(user.token, [
+      updateWrite(`conversations/${requestId}/messages`, crypto.randomUUID(), {
+        senderUid: user.uid,
+        text: 'Hello',
+      }, {
+        transforms: serverTimestampTransforms('createdAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+  const proposeSession = (user, requestId, id) =>
+    commit(user.token, [
+      updateWrite('scheduledSessions', id, {
+        requestId,
+        participantUids: [alice.uid, bob.uid],
+        proposedByUid: user.uid,
+        startsAt: new Date(Date.now() + 86_400_000),
+        durationMinutes: 60,
+        status: 'pending',
+      }, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+  const expectOk = async (response) =>
+    assert.equal(response.status, 200, await response.text());
+
+  await check('block lists are private, owner-written, and cannot target oneself', async () => {
+    await expectDenied(await block(bob, alice, alice.token), 'writing another block list');
+    await expectDenied(await block(bob, bob), 'blocking oneself');
+    await expectOk(await block(bob, alice));
+    await expectDenied(
+      await getDocument(blockPath(bob), alice.uid, alice.token),
+      'blocked student reading the block',
+    );
+    await expectDenied(await unblock(bob, alice, alice.token), 'removing a block on oneself');
+  });
+
+  await check('a block stops new requests until it is removed', async () => {
+    await expectDenied(await sendRequest('blocked-request'), 'request while blocked');
+    await expectOk(await unblock(bob, alice));
+    await expectOk(await sendRequest('block-flow'));
+  });
+
+  await check('a block in either direction stops accepting but not declining', async () => {
+    await expectOk(await block(alice, bob));
+    await expectDenied(await answer('block-flow', 'accepted'), 'accept while blocked');
+    await expectOk(await answer('block-flow', 'rejected'));
+    await expectOk(await unblock(alice, bob));
+  });
+
+  await check('a block stops messages and sessions for both students', async () => {
+    await expectOk(await sendRequest('chat-flow'));
+    await expectOk(await answer('chat-flow', 'accepted'));
+    await expectOk(
+      await commit(alice.token, [
+        updateWrite('conversations', 'chat-flow', {
+          requestId: 'chat-flow',
+          participantUids: [alice.uid, bob.uid],
+        }, {
+          transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+          precondition: { exists: false },
+        }),
+      ]),
+    );
+    await expectOk(await sendMessage(alice, 'chat-flow'));
+    await expectOk(await proposeSession(alice, 'chat-flow', 'session-before-block'));
+    await expectOk(await block(bob, alice));
+    for (const user of [alice, bob]) {
+      await expectDenied(await sendMessage(user, 'chat-flow'), 'message while blocked');
+      await expectDenied(
+        await proposeSession(user, 'chat-flow', `blocked-${user.uid}`),
+        'session while blocked',
+      );
+    }
+    const respond = (status) =>
+      commit(bob.token, [
+        updateWrite('scheduledSessions', 'session-before-block', { status }, {
+          transforms: serverTimestampTransforms('updatedAt'),
+        }),
+      ]);
+    await expectDenied(await respond('accepted'), 'accept session while blocked');
+    await expectOk(await respond('declined'));
+    await expectOk(await unblock(bob, alice));
+  });
+
+  await check('only the sender can withdraw a request, and only while pending', async () => {
+    await expectOk(await sendRequest('withdraw-flow'));
+    await expectDenied(
+      await commit(bob.token, [deleteWrite('swapRequests', 'withdraw-flow')]),
+      'receiver deleting a request',
+    );
+    await expectOk(await commit(alice.token, [deleteWrite('swapRequests', 'withdraw-flow')]));
+    await expectDenied(
+      await commit(alice.token, [deleteWrite('swapRequests', 'chat-flow')]),
+      'withdrawing an accepted request',
+    );
+  });
+
+  await check('students can erase their own profile and private record only', async () => {
+    await expectOk(
+      await commit(alice.token, [
+        updateWrite('users', alice.uid, { email: alice.email }),
+      ]),
+    );
+    const erase = [
+      deleteWrite('publicProfiles', alice.uid),
+      deleteWrite('users', alice.uid),
+    ];
+    await expectDenied(await commit(bob.token, erase), 'erasing another account');
+    await expectOk(await commit(alice.token, erase));
+    assert.equal((await getDocument('publicProfiles', alice.uid, bob.token)).status, 404);
+  });
+}
+
 const studentA = await createUser();
 const studentB = await createUser();
 const studentC = await createUser();
@@ -2583,5 +2937,7 @@ await scheduledSessionTests(studentA, studentB, studentC, acceptedRequestId);
 await sessionRatingTests(studentA, studentB, studentC, acceptedRequestId);
 await storageTests(studentA, studentB);
 await adminSecurityTests(studentA, studentB, studentC);
+await callAndAttachmentTests(studentA, studentB, studentC, acceptedRequestId);
+await blockingAndDeletionTests();
 await unverifiedAccessTests(studentA, studentB, acceptedRequestId);
 console.log(`Passed ${passed} Firebase Emulator checks.`);

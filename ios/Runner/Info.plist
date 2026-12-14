@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Skill Swap</string>
+	<string>SkillSwap</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,7 +27,16 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Select a profile photo to display on your SkillSwap profile.</string>
+	<string>Choose a profile photo or a photo or video to send in a chat.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Used for video calls and for photos and videos you take to send in a chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used for calls, voice messages and videos you record.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

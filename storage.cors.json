@@ -1,0 +1,7 @@
+[
+  {
+    "origin": ["https://skill-swap-89bf0.web.app", "https://skill-swap-89bf0.firebaseapp.com"],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]

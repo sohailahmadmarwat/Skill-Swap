@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/models/user_session.dart';
 import 'package:skill_swap/screens/search_screen.dart';
 import 'package:skill_swap/screens/student_detail_screen.dart';
+import 'package:skill_swap/services/user_preferences.dart';
 
 void main() {
   late StreamController<List<Student>> profiles;
@@ -55,6 +58,8 @@ void main() {
   );
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    UserPreferences.instance.resetForTest();
     profiles = StreamController<List<Student>>.broadcast();
     UserSession.setAuthenticatedUser(
       uid: 'signed-in-uid',
@@ -194,11 +199,13 @@ void main() {
     );
     await tester.pump();
     expect(
-      find.text('No students found matching your criteria.'),
+      find.textContaining('No students match this search.'),
       findsOneWidget,
     );
     expect(result('alex-uid'), findsNothing);
 
+    await tester.ensureVisible(find.text('Clear search and filters'));
+    await tester.pump();
     await tester.tap(find.text('Clear search and filters'));
     await tester.pump();
     expect(result('alex-uid'), findsOneWidget);
@@ -222,9 +229,7 @@ void main() {
     },
   );
 
-  testWidgets('keeps the existing Connect button on its request route', (
-    tester,
-  ) async {
+  testWidgets('keeps the Request button on its request route', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: SearchScreen(profilesStreamFactory: () => profiles.stream),
@@ -237,11 +242,49 @@ void main() {
     profiles.add([signedInStudent, alex]);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.add));
+    final request = find.byKey(const ValueKey('search-request-alex-uid'));
+    await tester.ensureVisible(request);
+    await tester.pumpAndSettle();
+    await tester.tap(request);
     await tester.pumpAndSettle();
 
     expect(find.text('Request route'), findsOneWidget);
     expect(find.text('Actual Jamie profile biography.'), findsNothing);
+  });
+
+  testWidgets('a screen reader can open the request form and filters', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SearchScreen(profilesStreamFactory: () => profiles.stream),
+        routes: {
+          '/student-detail': (_) => const Scaffold(body: Text('Profile route')),
+          '/request': (_) => const Scaffold(body: Text('Request route')),
+        },
+      ),
+    );
+    profiles.add([signedInStudent, alex]);
+    await tester.pumpAndSettle();
+
+    void tapByLabel(Pattern label) {
+      final node = tester.getSemantics(find.bySemanticsLabel(label).first);
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      node.owner!.performAction(node.id, SemanticsAction.tap);
+    }
+
+    tapByLabel(RegExp('^Category '));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('search-request-alex-uid')),
+    );
+    await tester.pumpAndSettle();
+    tapByLabel(RegExp('^Send request to '));
+    await tester.pumpAndSettle();
+    expect(find.text('Request route'), findsOneWidget);
+    expect(find.text('Profile route'), findsNothing);
+    semantics.dispose();
   });
 
   testWidgets('shows Firestore errors and retries the profile stream', (
@@ -272,6 +315,43 @@ void main() {
     expect(subscriptions, 2);
 
     profiles.add([signedInStudent, alex]);
+    await tester.pumpAndSettle();
+    expect(result('alex-uid'), findsOneWidget);
+  });
+
+  testWidgets('keeps recent searches and saved filters for one-tap reuse', (
+    tester,
+  ) async {
+    await loadProfiles(tester, [signedInStudent, alex, guitarist]);
+    final input = find.byKey(const ValueKey('student-search-input'));
+
+    await tester.enterText(input, 'Guitar');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saveFilterButton')));
+    await tester.pumpAndSettle();
+    expect(UserPreferences.instance.savedFilters, hasLength(1));
+
+    await tester.tap(find.byTooltip('Clear search and filters'));
+    await tester.pumpAndSettle();
+    expect(result('alex-uid'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('recentSearch-Guitar')));
+    await tester.pumpAndSettle();
+    expect(result('guitarist-uid'), findsOneWidget);
+    expect(result('alex-uid'), findsNothing);
+  });
+
+  testWidgets('hides blocked students and shows them again when unblocked', (
+    tester,
+  ) async {
+    await loadProfiles(tester, [signedInStudent, alex, guitarist]);
+    await UserPreferences.instance.block('alex-uid');
+    await tester.pumpAndSettle();
+    expect(result('alex-uid'), findsNothing);
+    expect(result('guitarist-uid'), findsOneWidget);
+
+    await UserPreferences.instance.unblock('alex-uid');
     await tester.pumpAndSettle();
     expect(result('alex-uid'), findsOneWidget);
   });

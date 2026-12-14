@@ -5,15 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../models/security_report.dart';
 import '../models/session_rating.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/firebase_storage_service.dart';
+import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../utils/skill_names.dart';
 import '../widgets/profile_cover.dart';
+import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
 
 // Screen 5: User Profile / Student Detail Screen.
@@ -112,115 +113,25 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _reportStudent(Student target) async {
-    final targetUid = target.id;
-    if (targetUid == null || targetUid.isEmpty) return;
+  Future<void> _reportStudent(Student target) =>
+      SafetyActions.report(context, target, service: widget.firestoreService);
 
-    var selectedCategory = SecurityReportCategory.spam;
-    final reasonController = TextEditingController();
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: AppColors.cardBorder),
-          ),
-          title: Text(
-            'Report ${target.name}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Help keep SkillSwap safe. Reports are reviewed by platform administrators.',
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 12.5,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: SecurityReportCategory.values
-                      .map(
-                        (cat) => ChoiceChip(
-                          label: Text(cat.label),
-                          selected: selectedCategory == cat,
-                          onSelected: (_) =>
-                              setDialogState(() => selectedCategory = cat),
-                        ),
-                      )
-                      .toList(growable: false),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: reasonController,
-                  maxLines: 3,
-                  maxLength: SecurityReport.maxReasonLength,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Describe what happened...',
-                    hintStyle: const TextStyle(color: AppColors.textMuted),
-                    filled: true,
-                    fillColor: const Color(0xFF131230),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                if (reasonController.text.trim().isEmpty) return;
-                Navigator.pop(dialogContext, true);
-              },
-              child: const Text('Submit Report'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final reason = reasonController.text.trim();
-    reasonController.dispose();
-    if (submitted != true || reason.isEmpty) return;
+  final UserPreferences _prefs = UserPreferences.instance;
 
-    try {
-      final service = widget.firestoreService ?? CloudFirestoreService();
-      await service.submitSecurityReport(
-        targetUid: targetUid,
-        category: selectedCategory,
-        reason: reason,
-      );
-      _showMessage('Report submitted. Thank you for keeping SkillSwap safe.');
-    } on FirebaseException catch (error) {
-      _showMessage(error.message ?? 'Could not submit report (${error.code}).');
-    } catch (error) {
-      _showMessage(error.toString());
-    }
+  @override
+  void initState() {
+    super.initState();
+    _prefs.addListener(_onPreferencesChanged);
+    unawaited(_prefs.ensureLoaded());
+  }
+
+  void _onPreferencesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _prefs.removeListener(_onPreferencesChanged);
     unawaited(_ratingsSubscription?.cancel());
     super.dispose();
   }
@@ -361,6 +272,16 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                       );
                                     } else if (action == 'report') {
                                       await _reportStudent(student);
+                                    } else if (action == 'block') {
+                                      await SafetyActions.block(
+                                        context,
+                                        student,
+                                      );
+                                    } else if (action == 'unblock') {
+                                      await SafetyActions.unblock(
+                                        context,
+                                        student,
+                                      );
                                     }
                                   },
                                   itemBuilder: (context) => isMe
@@ -384,18 +305,54 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                             child: Text('My Sessions'),
                                           ),
                                         ]
-                                      : const [
-                                          PopupMenuItem(
-                                            value: 'request',
-                                            child: Text('Send Swap Request'),
-                                          ),
-                                          PopupMenuItem(
+                                      : [
+                                          if (!_prefs.isBlocked(student.id))
+                                            const PopupMenuItem(
+                                              value: 'request',
+                                              child: ListTile(
+                                                leading: Icon(
+                                                  Icons.send_rounded,
+                                                ),
+                                                title: Text('Send Request'),
+                                              ),
+                                            ),
+                                          const PopupMenuItem(
                                             value: 'match',
-                                            child: Text('Check Mutual Match'),
+                                            child: ListTile(
+                                              leading: Icon(
+                                                Icons.auto_awesome_outlined,
+                                              ),
+                                              title: Text('Check Mutual Match'),
+                                            ),
+                                          ),
+                                          const PopupMenuItem(
+                                            value: 'report',
+                                            child: ListTile(
+                                              leading: Icon(
+                                                Icons.flag_outlined,
+                                              ),
+                                              title: Text('Report Student'),
+                                            ),
                                           ),
                                           PopupMenuItem(
-                                            value: 'report',
-                                            child: Text('Report Student'),
+                                            key: const ValueKey(
+                                              'blockMenuItem',
+                                            ),
+                                            value: _prefs.isBlocked(student.id)
+                                                ? 'unblock'
+                                                : 'block',
+                                            child: ListTile(
+                                              leading: Icon(
+                                                _prefs.isBlocked(student.id)
+                                                    ? Icons.lock_open_rounded
+                                                    : Icons.block_rounded,
+                                              ),
+                                              title: Text(
+                                                _prefs.isBlocked(student.id)
+                                                    ? 'Unblock Student'
+                                                    : 'Block Student',
+                                              ),
+                                            ),
                                           ),
                                         ],
                                 ),
@@ -622,87 +579,96 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     )
                   : Column(
                       children: [
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: AppColors.primaryGradient,
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.primary.withValues(
-                                    alpha: 0.4,
+                        if (_prefs.isBlocked(student.id)) ...[
+                          Container(
+                            key: const ValueKey('blockedBanner'),
+                            padding: const EdgeInsets.all(14),
+                            decoration: AppColors.glassBoxDecoration(
+                              radius: 14,
+                              borderColor: AppColors.accentPink,
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.block_rounded,
+                                  color: AppColors.accentPink,
+                                  semanticLabel: 'Blocked',
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'You blocked ${student.name}. They are '
+                                    'hidden from your lists and cannot get '
+                                    'requests from you.',
+                                    style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 13,
+                                    ),
                                   ),
-                                  blurRadius: 14,
                                 ),
                               ],
                             ),
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              onPressed: () => Navigator.pushNamed(
-                                context,
-                                '/request',
-                                arguments: student,
-                              ),
-                              icon: const Icon(
-                                Icons.swap_horiz_rounded,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                              label: const Text(
-                                'Send Request',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('unblockButton'),
+                              onPressed: () =>
+                                  SafetyActions.unblock(context, student),
+                              icon: const Icon(Icons.lock_open_rounded),
+                              label: const Text('Unblock'),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: const Color(0xB3161536),
-                              foregroundColor: AppColors.accentCyan,
-                              side: const BorderSide(
-                                color: Color(0x9938E8FF),
-                                width: 1.3,
-                              ),
-                              shape: RoundedRectangleBorder(
+                        ] else
+                          // One main action; Check Mutual Match, Report and
+                          // Block live in the ⋮ menu to reduce clutter.
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: AppColors.primaryGradient,
                                 borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                    blurRadius: 14,
+                                  ),
+                                ],
                               ),
-                            ),
-                            onPressed: () => Navigator.pushNamed(
-                              context,
-                              '/match',
-                              arguments: student,
-                            ),
-                            icon: const Icon(
-                              Icons.auto_awesome_outlined,
-                              color: AppColors.accentCyan,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              'Check Mutual Match',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.accentCyan,
+                              child: ElevatedButton.icon(
+                                key: const ValueKey('profileSendRequestButton'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  '/request',
+                                  arguments: student,
+                                ),
+                                icon: const Icon(
+                                  Icons.send_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                                label: const Text(
+                                  'Send Request',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
             ),

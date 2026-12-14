@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
@@ -45,14 +46,21 @@ class _MatchingScreenState extends State<MatchingScreen> {
   bool _isRefreshing = false;
   String? _loadError;
 
+  void _onBlockedListChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    UserPreferences.instance.addListener(_onBlockedListChanged);
+    unawaited(UserPreferences.instance.ensureLoaded());
     _subscribeToProfiles();
   }
 
   @override
   void dispose() {
+    UserPreferences.instance.removeListener(_onBlockedListChanged);
     unawaited(_profilesSubscription?.cancel());
     super.dispose();
   }
@@ -195,7 +203,8 @@ class _MatchingScreenState extends State<MatchingScreen> {
         .where(
           (profile) =>
               profile.id != null &&
-              (currentUid == null || profile.id != currentUid),
+              (currentUid == null || profile.id != currentUid) &&
+              !UserPreferences.instance.isBlocked(profile.id),
         )
         .toList();
     profiles.sort((first, second) {

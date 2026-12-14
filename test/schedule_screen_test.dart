@@ -173,6 +173,7 @@ ScheduledSession session({
   String proposedByUid = 'other-uid',
   ScheduledSessionStatus status = ScheduledSessionStatus.pending,
   String? rescheduledFromSessionId,
+  DateTime? startsAt,
 }) {
   final now = DateTime.now().toUtc();
   return ScheduledSession(
@@ -180,7 +181,7 @@ ScheduledSession session({
     requestId: 'accepted-request',
     participantUids: const ['current-uid', 'other-uid'],
     proposedByUid: proposedByUid,
-    startsAt: now.add(const Duration(days: 3)),
+    startsAt: startsAt?.toUtc() ?? now.add(const Duration(days: 3)),
     durationMinutes: 60,
     notes: 'Practice together.',
     status: status,
@@ -216,6 +217,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
+  }
+
+  Future<void> confirmDialog(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('confirmDialogConfirm')));
+    await pumpUi(tester);
   }
 
   setUp(() {
@@ -313,7 +319,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('proposeSessionButton')));
     await pumpUi(tester);
     expect(find.byKey(const ValueKey('sessionProposalTitle')), findsOneWidget);
-    expect(find.textContaining('stored as UTC'), findsOneWidget);
+    expect(find.textContaining('shown in your time zone'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('sessionNotesInput')),
@@ -414,6 +420,8 @@ void main() {
     expect(find.byKey(const ValueKey('declineSessionButton')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('declineSessionButton')));
     await pumpUi(tester);
+    expect(service.declinedSessionIds, isEmpty, reason: 'asks first');
+    await confirmDialog(tester);
     expect(service.declinedSessionIds, ['by-me']);
   });
 
@@ -432,6 +440,13 @@ void main() {
     await pumpUi(tester);
     await tester.tap(find.byKey(const ValueKey('cancelSessionButton')));
     await pumpUi(tester);
+    expect(find.text('Cancel this session?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirmDialogCancel')));
+    await pumpUi(tester);
+    expect(service.cancelledSessionIds, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('cancelSessionButton')));
+    await pumpUi(tester);
+    await confirmDialog(tester);
     expect(service.cancelledSessionIds, ['cancel-me']);
 
     await tester.tap(find.byKey(const ValueKey('session-reschedule-me')));
@@ -482,7 +497,12 @@ void main() {
     service.sessions.add([
       session(id: 'accept-error'),
       session(id: 'decline-error', proposedByUid: 'current-uid'),
-      session(id: 'cancel-error', status: ScheduledSessionStatus.accepted),
+      session(
+        id: 'cancel-error',
+        status: ScheduledSessionStatus.accepted,
+        // Another day, so accepting above is not a double booking.
+        startsAt: DateTime.now().add(const Duration(days: 5)),
+      ),
     ]);
     await pumpUi(tester);
 
@@ -507,13 +527,16 @@ void main() {
     for (final testCase in cases) {
       await tester.tap(find.byKey(ValueKey('session-${testCase.id}')));
       await pumpUi(tester);
+      final needsConfirm = testCase.id != 'accept-error';
       service.actionError = StateError('Temporary action failure.');
       await tester.tap(find.byKey(testCase.button));
       await pumpUi(tester);
+      if (needsConfirm) await confirmDialog(tester);
       expect(find.textContaining('Temporary action failure.'), findsOneWidget);
       expect(testCase.attempts, hasLength(1));
       await tester.tap(find.byKey(testCase.button));
       await pumpUi(tester);
+      if (needsConfirm) await confirmDialog(tester);
       expect(testCase.attempts, hasLength(2));
     }
   });
@@ -537,5 +560,86 @@ void main() {
     service.actionCompleter!.complete();
     await pumpUi(tester);
     expect(service.acceptedSessionIds, ['rapid-accept']);
+  });
+
+  testWidgets('blocks proposing a session that overlaps another one', (
+    tester,
+  ) async {
+    final service = createService();
+    final now = DateTime.now();
+    await openScreen(tester, service, requestId: 'accepted-request');
+    service.sessions.add([
+      session(
+        status: ScheduledSessionStatus.accepted,
+        startsAt: DateTime(now.year, now.month, now.day + 1, 17, 30),
+      ),
+    ]);
+    await pumpUi(tester);
+    await tester.tap(find.byKey(const ValueKey('proposeSessionButton')));
+    await pumpUi(tester);
+
+    expect(find.byKey(const ValueKey('doubleBookingWarning')), findsOneWidget);
+    final submit = find.byKey(const ValueKey('submitSessionProposalButton'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await pumpUi(tester);
+    expect(service.proposals, isEmpty);
+  });
+
+  testWidgets('blocks accepting a session that overlaps an accepted one', (
+    tester,
+  ) async {
+    final service = createService();
+    final start = DateTime.now().add(const Duration(days: 2));
+    await openScreen(tester, service);
+    service.sessions.add([
+      session(id: 'new', startsAt: start),
+      session(
+        id: 'booked',
+        status: ScheduledSessionStatus.accepted,
+        startsAt: start.add(const Duration(minutes: 30)),
+      ),
+    ]);
+    await pumpUi(tester);
+    await tester.tap(find.byKey(const ValueKey('session-new')));
+    await pumpUi(tester);
+    await tester.tap(find.byKey(const ValueKey('acceptSessionButton')));
+    await pumpUi(tester);
+
+    expect(service.acceptedSessionIds, isEmpty);
+    expect(find.textContaining('Double booking'), findsOneWidget);
+  });
+
+  testWidgets('book again proposes the same weekday and time in the future', (
+    tester,
+  ) async {
+    final service = createService();
+    final now = DateTime.now();
+    final past = DateTime(now.year, now.month, now.day - 3, 14, 15);
+    await openScreen(tester, service);
+    service.sessions.add([
+      session(
+        id: 'done',
+        status: ScheduledSessionStatus.accepted,
+        startsAt: past,
+      ),
+    ]);
+    await pumpUi(tester);
+    await tester.tap(find.byKey(const ValueKey('session-done')));
+    await pumpUi(tester);
+    final again = find.byKey(const ValueKey('bookAgainButton'));
+    await tester.ensureVisible(again);
+    await tester.tap(again);
+    await pumpUi(tester);
+    final submit = find.byKey(const ValueKey('submitSessionProposalButton'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await pumpUi(tester);
+
+    expect(service.proposals, hasLength(1));
+    expect(
+      service.proposals.single['startsAt'],
+      DateTime(now.year, now.month, now.day + 4, 14, 15).toUtc(),
+    );
   });
 }

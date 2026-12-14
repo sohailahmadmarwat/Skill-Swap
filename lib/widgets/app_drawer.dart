@@ -6,6 +6,8 @@ import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
+import 'activity_listener.dart';
+import 'help_center.dart';
 import 'user_avatar.dart';
 
 // Screen 13 in Mockup: Navigation Drawer / Sidebar
@@ -50,7 +52,14 @@ class _AppDrawerState extends State<AppDrawer> {
   String get currentRoute => widget.currentRoute;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppActivity.instance,
+    builder: (context, _) => _buildDrawer(context),
+  );
+
+  static String? _count(int value) => value == 0 ? null : '$value new';
+
+  Widget _buildDrawer(BuildContext context) {
     return Drawer(
       backgroundColor: AppColors.surface,
       child: Column(
@@ -161,6 +170,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   context: context,
                   icon: Icons.swap_horiz,
                   title: 'My Requests',
+                  badge: _count(AppActivity.instance.pendingRequests),
                   isSelected: currentRoute == '/swap-requests',
                   onTap: () {
                     Navigator.pop(context);
@@ -181,6 +191,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   context: context,
                   icon: Icons.event_available_outlined,
                   title: 'Sessions',
+                  badge: _count(AppActivity.instance.pendingSessions),
                   isSelected: currentRoute == '/schedule',
                   onTap: () {
                     Navigator.pop(context);
@@ -208,6 +219,16 @@ class _AppDrawerState extends State<AppDrawer> {
                       Navigator.pushNamed(context, '/admin');
                     },
                   ),
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.manage_accounts_outlined,
+                  title: 'Account & Privacy',
+                  isSelected: currentRoute == '/account',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/account');
+                  },
+                ),
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.help_outline,
@@ -283,43 +304,7 @@ class _AppDrawerState extends State<AppDrawer> {
   }
 
   void _showHelpDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Help & Support'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '1. Add what you can teach and want to learn in "Edit Profile & Skills".\n'
-              '2. Open "Find Matches" or "Search" and send a swap request.\n'
-              '3. After a request is accepted, open Messages or Sessions to chat, schedule, and rate.',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13.5,
-                height: 1.5,
-              ),
-            ),
-            SizedBox(height: 12),
-            Text(
-              'Need more help? Contact support@skillswap.edu',
-              style: TextStyle(
-                color: AppColors.accentCyan,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
+    showHelpCenter(context);
   }
 
   Future<void> _signOut(BuildContext context) async {
@@ -337,7 +322,7 @@ class _AppDrawerState extends State<AppDrawer> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
+              backgroundColor: AppColors.danger,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -381,7 +366,7 @@ class _AppDrawerState extends State<AppDrawer> {
     required VoidCallback onTap,
   }) {
     final activeColor = isDestructive
-        ? Colors.redAccent
+        ? AppColors.accentPink
         : (isSelected ? AppColors.accentCyan : AppColors.textSecondary);
 
     return Container(
@@ -396,13 +381,14 @@ class _AppDrawerState extends State<AppDrawer> {
             : null,
       ),
       child: ListTile(
-        dense: true,
-        visualDensity: VisualDensity.compact,
+        // Standard density keeps every drawer row at least 48dp tall.
+        minTileHeight: 48,
+        selected: isSelected,
         leading: Icon(icon, color: activeColor, size: 21),
         title: Text(
           title,
           style: TextStyle(
-            color: isDestructive ? Colors.redAccent : AppColors.textPrimary,
+            color: isDestructive ? AppColors.accentPink : AppColors.textPrimary,
             fontSize: 15,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           ),

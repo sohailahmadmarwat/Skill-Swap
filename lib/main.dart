@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'config/firebase_emulators.dart';
 import 'firebase_options.dart';
 
+import 'screens/account_screen.dart';
 import 'screens/admin_dashboard_screen.dart';
+import 'screens/legal_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
@@ -19,18 +22,34 @@ import 'screens/edit_profile_screen.dart';
 import 'screens/email_verification_screen.dart';
 import 'models/student.dart';
 import 'theme/colors.dart';
+import 'widgets/activity_listener.dart';
+import 'widgets/app_bootstrap.dart';
 import 'widgets/verified_user_gate.dart';
 
 typedef SessionRestorer = Future<Student?> Function();
 
 // Main function: Entry point of the SkillSwap application.
-// Firebase is initialized before the application starts.
-void main() async {
+// Firebase is initialized before the first screen is shown.
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-
-  runApp(const SkillSwapApp());
+  runApp(
+    AppBootstrap(
+      initialize: () async {
+        await Firebase.initializeApp(
+          options: useFirebaseEmulators
+              ? DefaultFirebaseOptions.currentPlatform.copyWith(
+                  // A demo project can never reach real data.
+                  projectId: 'demo-skillswap',
+                  storageBucket: 'demo-skillswap.appspot.com',
+                )
+              : DefaultFirebaseOptions.currentPlatform,
+        );
+        if (useFirebaseEmulators) await connectToFirebaseEmulators();
+      },
+      child: const SkillSwapApp(),
+    ),
+  );
 }
 
 // Root widget configuring MaterialApp, theme, and named routes.
@@ -43,6 +62,8 @@ class SkillSwapApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SkillSwap',
+      navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
 
       // Dark Neon Theme configuration
@@ -50,6 +71,9 @@ class SkillSwapApp extends StatelessWidget {
         brightness: Brightness.dark,
         scaffoldBackgroundColor: Colors.transparent,
         primaryColor: AppColors.primary,
+        // Accessibility: every tappable control gets at least a 48x48 dp target.
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
         colorScheme: const ColorScheme.dark(
           primary: AppColors.primary,
           secondary: AppColors.accentCyan,
@@ -67,7 +91,7 @@ class SkillSwapApp extends StatelessWidget {
             foregroundColor: Colors.white,
             disabledBackgroundColor: const Color(0xFF2B2954),
             disabledForegroundColor: AppColors.textSecondary,
-            minimumSize: const Size(0, 46),
+            minimumSize: const Size(48, 48),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -83,7 +107,7 @@ class SkillSwapApp extends StatelessWidget {
             foregroundColor: AppColors.accentCyan,
             backgroundColor: const Color(0xB3161536),
             disabledForegroundColor: AppColors.textMuted,
-            minimumSize: const Size(0, 46),
+            minimumSize: const Size(48, 48),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             side: const BorderSide(color: Color(0x9938E8FF), width: 1.4),
             shape: RoundedRectangleBorder(
@@ -99,7 +123,7 @@ class SkillSwapApp extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: AppColors.accentCyan,
             disabledForegroundColor: AppColors.textMuted,
-            minimumSize: const Size(0, 42),
+            minimumSize: const Size(48, 48),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             textStyle: const TextStyle(
               fontSize: 14,
@@ -192,7 +216,7 @@ class SkillSwapApp extends StatelessWidget {
               fit: BoxFit.cover,
             ),
           ),
-          child: child,
+          child: ActivityListener(child: child ?? const SizedBox.shrink()),
         );
       },
 
@@ -203,6 +227,9 @@ class SkillSwapApp extends StatelessWidget {
       routes: {
         '/': (context) => SplashScreen(sessionRestorer: sessionRestorer),
         '/login': (context) => const LoginScreen(),
+        '/privacy': (context) => const LegalScreen.privacy(),
+        '/terms': (context) => const LegalScreen.terms(),
+        '/account': (context) => const VerifiedUserGate(child: AccountScreen()),
         '/verify-email': (context) {
           final arguments = ModalRoute.of(context)?.settings.arguments;
           final values = arguments is Map ? arguments : const {};
