@@ -65,11 +65,14 @@ async function createStudent(name, teach, learn) {
       photoPath: { nullValue: null }, createdAt: now, updatedAt: now,
     },
   }, 'PATCH');
-  return { name, email };
+  return { name, email, uid: account.localId };
 }
 
 const aisha = await createStudent('Aisha', 'Dart', 'Design');
 const bilal = await createStudent('Bilal', 'Design', 'Dart');
+
+const admin = await createStudent('Noor', 'Maths', 'Guitar');
+await post(`${docs}/admins/${admin.uid}`, { fields: { role: { stringValue: 'admin' } } }, 'PATCH');
 
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -94,23 +97,44 @@ async function openAs(student) {
     style.textContent = '.firebase-emulator-warning { display: none !important; }';
     document.head.append(style);
   }));
+  // After a refresh, release builds check the saved sign-in with Firebase
+  // before the app can point it at the emulator.
+  await context.route(/^https:\/\/(identitytoolkit|securetoken)\.googleapis\.com\//, async (route) => {
+    const url = route.request().url().replace('https://', 'http://127.0.0.1:9099/');
+    if (process.env.E2E_VERBOSE) console.log(`[${student.name}] to emulator: ${url}`);
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
   page.on('pageerror', (error) => problems.push(`${student.name}: ${error.message}`));
   page.on('console', (message) => {
-    if (process.env.E2E_VERBOSE) console.log(`[${student.name}] ${message.text()}`);
+    if (process.env.E2E_VERBOSE || /not loaded|error/i.test(message.text())) {
+      console.log(`[${student.name}] ${message.text()}`);
+    }
   });
   student.page = page;
   await page.goto('http://127.0.0.1:5055/');
   await press(student, /get started/i);
   const inputs = page.locator('input');
   await inputs.nth(0).waitFor();
-  await inputs.nth(0).click();
-  await page.keyboard.type(student.email);
-  await inputs.nth(1).click();
-  await page.keyboard.type(password);
+  await page.waitForTimeout(1200);
+  await fill(page, inputs.nth(0), student.email);
+  await fill(page, inputs.nth(1), password);
   await press(student, /^log in$/i);
-  await seen(student, /menu/i).catch(() => {});
+  await button(student, /open navigation menu/i).waitFor();
+}
+
+// A slow page can drop the first characters, so check what was typed.
+async function fill(page, input, text) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await input.click();
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(text, { delay: 20 });
+    await page.waitForTimeout(300);
+    if (await input.inputValue() === text) return;
+  }
+  throw new Error(`Could not type "${text}"`);
 }
 
 const button = ({ page }, name) => page.getByRole('button', { name }).first();
@@ -128,6 +152,54 @@ const seen = async ({ page }, text) => {
 const shot = ({ page, name }, label) =>
   page.screenshot({ path: join(shots, `${label}-${name}.png`) });
 
+// Every control needs a name for screen readers and a 48 by 48 tap area.
+const weak = new Set();
+async function audit({ page }, screen) {
+  const largest = new Map();
+  for (let scroll = 0; scroll < 6; scroll++) {
+    const found = await page.evaluate(() => {
+      const roles = '[flt-tappable],[role=button],[role=tab],[role=checkbox],[role=switch],[role=radio]';
+      const all = [];
+      const visit = (node) => {
+        for (const element of node.querySelectorAll('*')) {
+          if (element.shadowRoot) visit(element.shadowRoot);
+          if (!element.matches(roles)) continue;
+          const box = element.getBoundingClientRect();
+          if (box.width < 1 || box.height < 1 || box.bottom < 1 || box.top > innerHeight - 1) continue;
+          const name = (element.getAttribute('aria-label') || element.textContent || '').trim();
+          // A list cuts off its last item at the side of the screen.
+          if (box.right > innerWidth - 24 && box.width < 48) continue;
+          all.push([name.replace(/\s+/g, ' ').slice(0, 60), Math.round(box.width), Math.round(box.height)]);
+        }
+      };
+      visit(document);
+      return all;
+    });
+    for (const [name, width, height] of found) {
+      const key = name || `(no name) ${width}x${height}`;
+      const before = largest.get(key) ?? [0, 0];
+      // Scrolling cuts controls off at the edges, so the largest size counts.
+      largest.set(key, [Math.max(before[0], width), Math.max(before[1], height)]);
+    }
+    await page.mouse.move(206, 500);
+    await page.mouse.wheel(0, 450);
+    await page.waitForTimeout(400);
+  }
+  assert.ok(largest.size > 0, `${screen}: no controls found`);
+  for (const [name, [width, height]] of largest) {
+    if (name.startsWith('(no name)') || width < 48 || height < 48) {
+      weak.add(`${screen}: ${name} ${width}x${height}`);
+    }
+  }
+  await page.screenshot({ path: join(shots, `audit-${screen.replace(/\W+/g, '-')}.png`) });
+  console.log(`  checked ${screen}: ${largest.size} controls`);
+}
+async function visit(student, address) {
+  await student.page.evaluate((to) => { location.hash = to; }, address);
+  await student.page.waitForTimeout(3000);
+  await audit(student, address);
+}
+
 let step = '';
 async function check(name, run) {
   step = name;
@@ -138,8 +210,7 @@ async function check(name, run) {
 
 async function type(student, text) {
   const input = student.page.locator('input, textarea').last();
-  await input.click();
-  await student.page.keyboard.type(text);
+  await fill(student.page, input, text);
 }
 
 try {
@@ -166,12 +237,21 @@ try {
     await seen(bilal, /no messages yet/i);
   });
 
-  await check('Aisha opens the chat', async () => {
-    await aisha.page.goto('http://127.0.0.1:5055/#/swap-requests');
+  await check('Aisha refreshes, keeps her place and opens the chat', async () => {
+    await press(aisha, /view my requests/i);
+    await aisha.page.getByRole('tab', { name: /outgoing/i }).waitFor();
+    await aisha.page.waitForURL(/swap-requests/);
     await aisha.page.reload();
     await aisha.page.getByRole('tab', { name: /outgoing/i }).click();
     await press(aisha, /open chat/i);
     await seen(aisha, /no messages yet/i);
+  });
+
+  await check('a privacy link opens without signing in', async () => {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto('http://127.0.0.1:5055/#/privacy');
+    await page.getByText(/last updated/i).first().waitFor({ timeout: 60_000 });
+    await page.context().close();
   });
 
   await check('messages arrive both ways', async () => {
@@ -200,10 +280,12 @@ try {
     });
     await (await seen(bilal, /lesson plan\.docx/i)).waitFor();
     const opened = bilal.page.context().waitForEvent('page');
-    const response = bilal.page.context().waitForEvent('response', (r) => r.url().includes('chat_media'));
+    // The first request is a signed-in lookup; the one with a token is the file.
+    const request = bilal.page.context().waitForEvent('request', (r) => /chat_media.*token=/.test(r.url()));
     await press(bilal, /lesson plan\.docx/i);
-    const url = (await response).url();
-    assert.deepEqual(Buffer.from(await (await fetch(url)).arrayBuffer()), bytes);
+    const url = (await request).url();
+    const received = Buffer.from(await (await fetch(url)).arrayBuffer());
+    assert.ok(received.equals(bytes), `received: ${received.toString().slice(0, 200)}`);
     await (await opened).close().catch(() => {});
   });
 
@@ -291,11 +373,44 @@ try {
     await seen(bilal, /call ended/i);
   });
 
+  await check('controls are named and large enough on every screen', async () => {
+    await audit(aisha, 'call ended');
+    await press(aisha, /^close$/i);
+    await button(aisha, /send a photo, video or document/i).waitFor();
+    await audit(aisha, 'chat');
+    for (const address of ['/home', '/search', '/match', '/swap-requests', '/schedule',
+      '/messages', '/my-profile', '/edit-profile', '/rating', '/account', '/privacy']) {
+      await visit(aisha, address);
+    }
+    const visitor = { name: 'Visitor', page: await (await browser.newContext({
+      viewport: { width: 412, height: 915 },
+    })).newPage() };
+    await visitor.page.goto('http://127.0.0.1:5055/');
+    await button(visitor, /get started/i).waitFor({ timeout: 60_000 });
+    await audit(visitor, 'welcome');
+    await press(visitor, /get started/i);
+    await button(visitor, /^log in$/i).waitFor();
+    await audit(visitor, 'log in');
+    await press(visitor, /^sign up$/i);
+    await visitor.page.waitForTimeout(1200);
+    await audit(visitor, 'sign up');
+    await openAs(admin);
+    await visit(admin, '/admin');
+    const tabs = await admin.page.getByRole('tab').count();
+    assert.ok(tabs > 0, 'the admin dashboard did not open');
+    for (let tab = 1; tab < tabs; tab++) {
+      await admin.page.getByRole('tab').nth(tab).click();
+      await admin.page.waitForTimeout(1200);
+      await audit(admin, `/admin tab ${tab + 1}`);
+    }
+    assert.deepEqual([...weak], [], 'small or unnamed controls');
+  });
+
   assert.deepEqual(problems, [], 'browser errors');
   console.log('Two-user test passed.');
 } catch (error) {
   console.error(`FAIL ${step}\n${error.stack}`);
-  for (const student of [aisha, bilal]) {
+  for (const student of [aisha, bilal, admin]) {
     if (!student.page) continue;
     await shot(student, 'failure').catch(() => {});
     const text = await student.page

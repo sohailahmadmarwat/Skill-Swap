@@ -98,6 +98,8 @@ npx firebase-tools emulators:exec --project demo-skillswap --only auth,firestore
 **Release builds:**
 
 ```bash
+flutter clean      # an old cache can leave out newly added plugins
+flutter pub get
 flutter build web --release
 flutter build apk --release
 ```
@@ -118,7 +120,7 @@ The app's Firebase project configuration is present for `skill-swap-89bf0`. Befo
 6. For Android store releases, create an upload keystore, copy `android/key.properties.example` to `android/key.properties` and fill it in. Without it, release builds are signed with the debug key and stores reject them.
 7. Choose a permanent application ID (Google Play rejects `com.example.*`). Register it in Firebase, download the new `google-services.json`, then change `applicationId` in `android/app/build.gradle.kts`.
 8. Set a support address that you control in `lib/config/app_info.dart` and in `web/privacy.html`, `web/terms.html` and `web/delete-account.html`.
-9. Deploy the web app with `flutter build web --release` and then `firebase deploy --only hosting`. The store listing can link to `/privacy` and `/delete-account`.
+9. Deploy the web app with `flutter clean`, `flutter pub get`, `flutter build web --release` and then `firebase deploy --only hosting`. The store listing can link to `/privacy` and `/delete-account`.
 
 **Notifications (needs the Blaze plan):**
 

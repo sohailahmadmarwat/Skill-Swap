@@ -11,6 +11,7 @@ import '../theme/colors.dart';
 import '../utils/skill_names.dart';
 import '../widgets/profile_cover.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/tap_area.dart';
 
 // Screen 12: Edit Profile Screen (5 of 5 Fully Functional Screens)
 // Demonstrates: StatefulWidget, setState, TextEditingController, Form validation,
@@ -433,6 +434,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
@@ -467,50 +469,52 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         key: const ValueKey('editProfileChangeCoverButton'),
                         onTap: _isUploadingCover ? null : _changeCoverPhoto,
                         borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xCC131230),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: AppColors.accentCyan.withValues(
-                                alpha: 0.7,
+                        child: TapArea(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC131230),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: AppColors.accentCyan.withValues(
+                                  alpha: 0.7,
+                                ),
                               ),
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_isUploadingCover)
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_isUploadingCover)
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.accentCyan,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.photo_camera_outlined,
                                     color: AppColors.accentCyan,
+                                    size: 14,
                                   ),
-                                )
-                              else
-                                const Icon(
-                                  Icons.photo_camera_outlined,
-                                  color: AppColors.accentCyan,
-                                  size: 14,
+                                const SizedBox(width: 6),
+                                Text(
+                                  _isUploadingCover
+                                      ? 'Uploading...'
+                                      : 'Change Cover',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _isUploadingCover
-                                    ? 'Uploading...'
-                                    : 'Change Cover',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -534,45 +538,47 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       InkWell(
                         onTap: _isUploadingPhoto ? null : _changePhoto,
                         borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: AppColors.primaryGradient,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_isUploadingPhoto)
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                        child: TapArea(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_isUploadingPhoto)
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.camera_alt_outlined,
                                     color: Colors.white,
+                                    size: 14,
                                   ),
-                                )
-                              else
-                                const Icon(
-                                  Icons.camera_alt_outlined,
-                                  color: Colors.white,
-                                  size: 14,
+                                const SizedBox(width: 6),
+                                Text(
+                                  _isUploadingPhoto
+                                      ? 'Uploading...'
+                                      : 'Change Photo',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _isUploadingPhoto
-                                    ? 'Uploading...'
-                                    : 'Change Photo',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -754,27 +760,42 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             spacing: 8,
             runSpacing: 8,
             children: skills.map((skill) {
-              return Chip(
-                backgroundColor: accent.withValues(alpha: 0.25),
-                side: BorderSide(color: accent.withValues(alpha: 0.55)),
-                shape: RoundedRectangleBorder(
+              // Not a Chip: its remove button cannot be 48 by 48.
+              return Container(
+                padding: const EdgeInsets.only(left: 14),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.25),
+                  border: Border.all(color: accent.withValues(alpha: 0.55)),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                label: Text(
-                  skill,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        skill,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove $skill',
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: () => _removeSkill(skills, skill),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 16,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
                 ),
-                deleteIcon: const Icon(
-                  Icons.close,
-                  size: 16,
-                  color: Colors.white70,
-                ),
-                deleteButtonTooltipMessage: 'Remove $skill',
-                onDeleted: () => _removeSkill(skills, skill),
               );
             }).toList(),
           ),

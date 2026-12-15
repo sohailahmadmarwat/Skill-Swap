@@ -36,7 +36,9 @@ class _AppBootstrapState extends State<AppBootstrap> {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: ThemeData.dark(),
-        home: Scaffold(
+        // Not `home`: that adds a navigator, which would reset the web address
+        // before the app has read which screen to open.
+        builder: (context, _) => Scaffold(
           backgroundColor: AppColors.background,
           body: Center(
             child: !done

@@ -213,9 +213,7 @@ void main() {
     await openRequest(tester, service, selectedStudent: keylessReceiver);
 
     expect(
-      find.text(
-        'Skill matching is being refreshed. The profile owner must save their profile before a request can be sent.',
-      ),
+      find.textContaining('Ask them to sign in once, then try again.'),
       findsOneWidget,
     );
     expect(service.calls, 0);

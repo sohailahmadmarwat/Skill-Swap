@@ -14,6 +14,7 @@ import '../widgets/help_center.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/student_card.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/tap_area.dart';
 
 // Screen 3: Home Screen (2 of 5 Fully Functional Screens)
 // Demonstrates: StatefulWidget, setState, Dynamic Greetings based on DateTime,
@@ -1012,8 +1013,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-
           // Section 1: Popular Categories (with "See All")
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1032,18 +1031,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     _selectedCategories.clear();
                   });
                 },
-                child: const Text(
-                  'See All',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.accentCyan,
-                    fontWeight: FontWeight.w600,
+                behavior: HitTestBehavior.opaque,
+                child: const TapArea(
+                  child: Text(
+                    'See All',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.accentCyan,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
 
           // Horizontal Category Chips
           Row(
@@ -1073,7 +1074,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
 
           // Section 2: Students to Discover
           Row(
@@ -1091,18 +1091,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 onTap: () {
                   Navigator.pushNamed(context, '/search');
                 },
-                child: const Text(
-                  'See All',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.accentCyan,
-                    fontWeight: FontWeight.w600,
+                behavior: HitTestBehavior.opaque,
+                child: const TapArea(
+                  child: Text(
+                    'See All',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.accentCyan,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
           _buildFeaturedStudent(students),
           const SizedBox(height: 14),
 

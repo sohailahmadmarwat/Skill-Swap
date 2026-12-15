@@ -605,7 +605,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            height: 44,
+            height: 48,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: const Color(0x80161536),
@@ -633,7 +633,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            height: 46,
+            height: 48,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 backgroundColor: const Color(0xB3161536),
@@ -678,27 +678,35 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 6),
           GestureDetector(
             onTap: onTap,
-            child: Text(
-              student.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
+            behavior: HitTestBehavior.opaque,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 112),
+              child: Column(
+                children: [
+                  Text(
+                    student.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    skillSummary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            skillSummary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 11,
             ),
           ),
         ],

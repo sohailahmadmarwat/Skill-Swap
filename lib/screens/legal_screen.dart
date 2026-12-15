@@ -105,7 +105,15 @@ class LegalScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
-    appBar: AppBar(title: Text(title)),
+    appBar: AppBar(
+      title: Text(title),
+      // Opened from a web link, there is no earlier screen to go back to.
+      leading: Navigator.canPop(context)
+          ? null
+          : BackButton(
+              onPressed: () => Navigator.pushReplacementNamed(context, '/'),
+            ),
+    ),
     body: ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [

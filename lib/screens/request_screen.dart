@@ -132,11 +132,11 @@ class _RequestScreenState extends State<RequestScreen> {
       return 'You blocked ${student.name}. Unblock them from their profile to send a request.';
     }
     final current = UserSession.currentUser;
-    if (current.teachSkills.isEmpty ||
-        current.learnSkills.isEmpty ||
-        student.teachSkills.isEmpty ||
-        student.learnSkills.isEmpty) {
+    if (current.teachSkills.isEmpty || current.learnSkills.isEmpty) {
       return 'Add your skills to get matches before sending a request.';
+    }
+    if (student.teachSkills.isEmpty || student.learnSkills.isEmpty) {
+      return '${student.name} has not added their skills yet.';
     }
     if (current.teachSkillsNeedKeyRefresh ||
         current.learnSkillsNeedKeyRefresh) {
@@ -144,10 +144,16 @@ class _RequestScreenState extends State<RequestScreen> {
     }
     if (student.teachSkillsNeedKeyRefresh ||
         student.learnSkillsNeedKeyRefresh) {
-      return 'Skill matching is being refreshed. The profile owner must save their profile before a request can be sent.';
+      return '${student.name} can\'t receive requests yet.';
     }
     return null;
   }
+
+  bool _hasNoSkills(Student? student) =>
+      student != null &&
+      UserSession.currentUser.teachSkills.isNotEmpty &&
+      UserSession.currentUser.learnSkills.isNotEmpty &&
+      (student.teachSkills.isEmpty || student.learnSkills.isEmpty);
 
   bool _needsOtherProfileRefresh(Student? student) =>
       student != null &&
@@ -347,7 +353,7 @@ class _RequestScreenState extends State<RequestScreen> {
                   if (otherNeedsRefresh) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '${student!.name} needs to sign in once so their skills sync with the latest matching format.',
+                      'Their profile is from an older version of SkillSwap. Ask them to sign in once, then try again.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: AppColors.textMuted,
@@ -355,6 +361,8 @@ class _RequestScreenState extends State<RequestScreen> {
                         height: 1.4,
                       ),
                     ),
+                  ],
+                  if (otherNeedsRefresh || _hasNoSkills(_student)) ...[
                     const SizedBox(height: 16),
                     ElevatedButton.icon(
                       onPressed: () =>

@@ -16,6 +16,7 @@ import '../utils/skill_names.dart';
 import '../widgets/profile_cover.dart';
 import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/tap_area.dart';
 
 // Screen 5: User Profile / Student Detail Screen.
 class StudentDetailScreen extends StatefulWidget {
@@ -364,7 +365,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                       if (isMe)
                         Positioned(
                           right: 12,
-                          bottom: 10,
+                          bottom: 2,
                           child: Material(
                             color: Colors.transparent,
                             child: InkWell(
@@ -373,50 +374,52 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                               onTap: _isUploadingCover
                                   ? null
                                   : _changeCoverPhoto,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xCC131230),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: AppColors.accentCyan.withValues(
-                                      alpha: 0.7,
+                              child: TapArea(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC131230),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: AppColors.accentCyan.withValues(
+                                        alpha: 0.7,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (_isUploadingCover)
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_isUploadingCover)
+                                        const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppColors.accentCyan,
+                                          ),
+                                        )
+                                      else
+                                        const Icon(
+                                          Icons.photo_camera_outlined,
                                           color: AppColors.accentCyan,
+                                          size: 15,
                                         ),
-                                      )
-                                    else
-                                      const Icon(
-                                        Icons.photo_camera_outlined,
-                                        color: AppColors.accentCyan,
-                                        size: 15,
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        _isUploadingCover
+                                            ? 'Uploading...'
+                                            : 'Change Cover',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      _isUploadingCover
-                                          ? 'Uploading...'
-                                          : 'Change Cover',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -797,13 +800,15 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                       await Navigator.pushNamed(context, '/edit-profile');
                       if (mounted) setState(() {});
                     },
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
+                    child: TapArea(
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.add, color: color, size: 16),
                       ),
-                      child: Icon(Icons.add, color: color, size: 16),
                     ),
                   ),
                 ),

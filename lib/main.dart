@@ -52,6 +52,20 @@ void main() {
   );
 }
 
+// Screens that make sense on their own after a browser refresh. Others, such as
+// a chat, need to know which swap they belong to.
+const _reopenable = {
+  '/search',
+  '/match',
+  '/swap-requests',
+  '/schedule',
+  '/messages',
+  '/my-profile',
+  '/edit-profile',
+  '/account',
+  '/admin',
+};
+
 // Root widget configuring MaterialApp, theme, and named routes.
 class SkillSwapApp extends StatelessWidget {
   const SkillSwapApp({super.key, this.sessionRestorer});
@@ -222,6 +236,31 @@ class SkillSwapApp extends StatelessWidget {
 
       // Starts on the Splash Screen
       initialRoute: '/',
+
+      // A refreshed or shared web address. Sign-in is restored first, then the
+      // same screen is opened again.
+      onGenerateInitialRoutes: (address) {
+        final name = Uri.tryParse(address)?.path;
+        return [
+          switch (name) {
+            '/privacy' => MaterialPageRoute<void>(
+              settings: RouteSettings(name: name),
+              builder: (_) => const LegalScreen.privacy(),
+            ),
+            '/terms' => MaterialPageRoute<void>(
+              settings: RouteSettings(name: name),
+              builder: (_) => const LegalScreen.terms(),
+            ),
+            _ => MaterialPageRoute<void>(
+              settings: const RouteSettings(name: '/'),
+              builder: (_) => SplashScreen(
+                sessionRestorer: sessionRestorer,
+                reopen: _reopenable.contains(name) ? name : null,
+              ),
+            ),
+          },
+        ];
+      },
 
       // Navigation: Named routes connecting all screens
       routes: {
