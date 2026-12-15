@@ -10,6 +10,45 @@ service firebase.storage {
       return verifiedStudent() && request.auth.token.admin == true;
     }
 
+    // Photos, videos, voice messages and documents sent in a chat. Only the two
+    // students in the conversation can open them, and they cannot be replaced.
+    match /chat_media/{requestId}/{senderUid}/{messageId} {
+      function isParticipant() {
+        return request.auth.uid in firestore.get(
+          /databases/(default)/documents/conversations/$(requestId)
+        ).data.participantUids;
+      }
+      allow read: if verifiedStudent() && isParticipant();
+      allow create: if verifiedStudent()
+        && request.auth.uid == senderUid
+        && resource == null
+        && request.resource.size > 0
+        && (
+          (
+            request.resource.size <= 100 * 1024 * 1024
+            && request.resource.contentType in [
+              'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'
+            ]
+          )
+          || (
+            request.resource.size <= 20 * 1024 * 1024
+            && request.resource.contentType in [
+              'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+              'audio/mp4', 'audio/wav',
+              'application/pdf', 'application/msword',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.ms-powerpoint',
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+              'application/vnd.ms-excel',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'text/plain', 'text/csv'
+            ]
+          )
+        )
+        && isParticipant();
+      allow delete: if verifiedStudent() && request.auth.uid == senderUid;
+    }
+
     match /profile_photos/{uid}/avatar {
       allow read: if verifiedStudent();
       allow create, update: if verifiedStudent()

@@ -5,10 +5,16 @@ import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/push_notifications.dart';
+import '../services/user_preferences.dart';
+import '../widgets/activity_listener.dart';
+import '../widgets/notification_prompt.dart';
 import '../theme/colors.dart';
+import '../widgets/help_center.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/student_card.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/tap_area.dart';
 
 // Screen 3: Home Screen (2 of 5 Fully Functional Screens)
 // Demonstrates: StatefulWidget, setState, Dynamic Greetings based on DateTime,
@@ -36,7 +42,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Selected Category filter using Dart Sets (prevents duplicates)
   final Set<String> _selectedCategories = {};
-  final Set<String> _favorites = {};
 
   // Search query controller & state
   final TextEditingController _searchController = TextEditingController();
@@ -51,14 +56,26 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isRefreshing = false;
   String? _loadError;
 
+  void _onBlockedListChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    UserPreferences.instance.addListener(_onBlockedListChanged);
+    unawaited(UserPreferences.instance.ensureLoaded());
+    PushNotifications.instance.addListener(_onBlockedListChanged);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => ActivityListener.openPendingRoute(),
+    );
     _subscribeToProfiles();
   }
 
   @override
   void dispose() {
+    PushNotifications.instance.removeListener(_onBlockedListChanged);
+    UserPreferences.instance.removeListener(_onBlockedListChanged);
     unawaited(_profilesSubscription?.cancel());
     _searchController.dispose();
     super.dispose();
@@ -185,7 +202,8 @@ class _HomeScreenState extends State<HomeScreen> {
         .where(
           (student) =>
               student.id != null &&
-              (currentUid == null || student.id != currentUid),
+              (currentUid == null || student.id != currentUid) &&
+              !UserPreferences.instance.isBlocked(student.id),
         )
         .toList();
     students.sort(
@@ -227,9 +245,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _toggleFavorite(Student student) {
     final uid = student.id;
     if (uid == null) return;
-    setState(() {
-      if (!_favorites.add(uid)) _favorites.remove(uid);
-    });
+    unawaited(UserPreferences.instance.toggleFavorite(uid));
   }
 
   // Toggle category filter
@@ -447,6 +463,19 @@ class _HomeScreenState extends State<HomeScreen> {
                       'Once a request is accepted, live chat and session scheduling unlock automatically.',
                   color: AppColors.accentPink,
                 ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('homeFaqButton'),
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      showHelpCenter(context);
+                    },
+                    icon: const Icon(Icons.quiz_outlined, size: 18),
+                    label: const Text('Read FAQs & safety tips'),
+                  ),
+                ),
                 const SizedBox(height: 20),
                 Row(
                   children: [
@@ -560,10 +589,12 @@ class _HomeScreenState extends State<HomeScreen> {
             itemCount: visibleStudents.length + 1 + statusCount,
             itemBuilder: (context, index) {
               if (index == 0) {
-                return _buildDashboardHeader(
+                final header = _buildDashboardHeader(
                   students: _otherStudents,
                   visibleCount: visibleStudents.length,
                 );
+                if (!PushNotifications.instance.shouldSuggest) return header;
+                return Column(children: [header, const NotificationPrompt()]);
               }
               if (showStatus && index == 1) {
                 return _buildProfileStatus();
@@ -573,7 +604,7 @@ class _HomeScreenState extends State<HomeScreen> {
               return StudentCard(
                 key: ValueKey(student.id),
                 student: student,
-                isFavorite: _favorites.contains(student.id),
+                isFavorite: UserPreferences.instance.isFavorite(student.id),
                 onFavoriteToggle: () => _toggleFavorite(student),
               );
             },
@@ -982,8 +1013,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-
           // Section 1: Popular Categories (with "See All")
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1002,18 +1031,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     _selectedCategories.clear();
                   });
                 },
-                child: const Text(
-                  'See All',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.accentCyan,
-                    fontWeight: FontWeight.w600,
+                behavior: HitTestBehavior.opaque,
+                child: const TapArea(
+                  child: Text(
+                    'See All',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.accentCyan,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
 
           // Horizontal Category Chips
           Row(
@@ -1043,7 +1074,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
 
           // Section 2: Students to Discover
           Row(
@@ -1061,18 +1091,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 onTap: () {
                   Navigator.pushNamed(context, '/search');
                 },
-                child: const Text(
-                  'See All',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.accentCyan,
-                    fontWeight: FontWeight.w600,
+                behavior: HitTestBehavior.opaque,
+                child: const TapArea(
+                  child: Text(
+                    'See All',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.accentCyan,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
           _buildFeaturedStudent(students),
           const SizedBox(height: 14),
 

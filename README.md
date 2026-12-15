@@ -17,10 +17,11 @@ A semester Flutter project: a peer-to-peer student skill-exchange app with a dar
 | Profile | `student_detail_screen.dart` | Shows the logged-in user or another student with live session ratings & reviews, adaptive skill headings, Edit Profile or Send Request / Check Mutual Match |
 | Edit Profile | `edit_profile_screen.dart` | UID-based profile updates, separate teach/learn skills with 1-tap quick-add suggestions (up to 20 per list), profile photo upload, and circular avatar fallback |
 | Send Swap Request | `request_screen.dart` | Mutual-skill dropdown validation and transactional swap request creation |
-| My Requests | `swap_requests_screen.dart` | Real-time Incoming / Outgoing swap request tabs, receiver Accept / Reject, and direct links to Chat and Scheduling |
+| My Requests | `swap_requests_screen.dart` | Real-time Incoming / Outgoing swap request tabs, receiver Accept / Decline with Undo, sender Withdraw, and direct links to Chat and Scheduling |
 | Messages & Chat | `messages_screen.dart`, `chat_screen.dart` | Request-linked participant-only conversations and real-time idempotent messaging |
 | Scheduling | `schedule_screen.dart` | Request-linked proposals, accept/decline, cancellation, rescheduling, completed-session badges, session history, and local-time / DST display |
 | Session Rating | `rating_screen.dart` | Persisted 1–5 star ratings and optional feedback stored in `sessionRatings/{sessionId}_{reviewerUid}` for completed accepted sessions |
+| Account & Privacy | `account_screen.dart`, `legal_screen.dart` | Privacy policy, terms, blocked students, and permanent account deletion with re-authentication |
 
 **Supporting components:** `AppDrawer` (`app_drawer.dart`) and `VerifiedUserGate` (`verified_user_gate.dart`).
 
@@ -63,7 +64,12 @@ assets/images/              logo, backgrounds, illustrations, student photos
 - **Avatar fallback:** local assets and authenticated Storage paths are clipped cleanly into circles; missing or failed images fall back to the student's first initial.
 - **Scheduling:** sessions require an accepted swap request; proposals use stable operation IDs for safe retries, are stored as UTC instants, and display in each participant's local time zone. Nonexistent daylight-saving times are rejected, and repeated times require choosing an occurrence.
 - **Ratings & Reviews:** after an accepted session's scheduled end time passes, each participant can submit one immutable 1–5 star rating and optional comment to `sessionRatings/{sessionId}_{reviewerUid}`. Rules enforce participant membership, accepted status, completed end time, and immutability; private `users/{uid}` aggregates remain client-immutable.
-- **Routes:** `/`, `/login`, `/verify-email`, `/home`, `/search`, `/student-detail`, `/my-profile`, `/match`, `/chat`, `/request`, `/swap-requests`, `/schedule`, `/messages`, `/rating`, `/edit-profile`, `/add-skill`.
+- **Blocking:** block lists are stored at `users/{uid}/blockedUsers/{targetUid}`. Security rules stop new requests, accepts, messages and session proposals when either student has blocked the other.
+- **Chat attachments:** photos, videos (MP4, MOV, WebM or 3GP up to 100 MB, or a 30-second recording), voice messages (up to 3 minutes) and Word, PDF, PowerPoint, Excel or text files up to 20 MB, stored at `chat_media/{requestId}/{senderUid}/{messageId}` and readable only by the two students.
+- **Calls:** voice and video over WebRTC, device to device. Firestore `calls/{callId}` only sets up the connection, and its details are erased when the call ends.
+- **Notifications:** opt-in per device. `functions/` sends them through Firebase Cloud Messaging; message text is never included. While the app is open, new requests, session proposals and calls also appear live without Cloud Functions.
+- **Account deletion:** after re-authentication the app removes photos, the public profile, the private record, the block list and the sign-in, and closes pending requests and upcoming sessions. Shared history (messages, answered requests, past sessions, ratings) is kept without a profile.
+- **Routes:** `/`, `/login`, `/verify-email`, `/home`, `/search`, `/student-detail`, `/my-profile`, `/match`, `/chat`, `/request`, `/swap-requests`, `/schedule`, `/messages`, `/rating`, `/edit-profile`, `/add-skill`, `/admin`, `/account`, `/privacy`, `/terms`.
 
 ## Run & verify locally
 
@@ -81,9 +87,19 @@ flutter run -d chrome --web-port=5000   # browser
 npx firebase-tools emulators:exec --project demo-skillswap --only auth,firestore,storage "node tool/firebase_emulator_tests.mjs"
 ```
 
+**Two-user browser test** (two signed-in Chrome sessions: request, accept, chat, files, voice message and video call):
+
+```bash
+npm ci --prefix tool/e2e
+flutter build web --dart-define=USE_FIREBASE_EMULATORS=true -o build/web-e2e
+npx firebase-tools emulators:exec --project demo-skillswap --only auth,firestore,storage "node tool/e2e/two_users.mjs"
+```
+
 **Release builds:**
 
 ```bash
+flutter clean      # an old cache can leave out newly added plugins
+flutter pub get
 flutter build web --release
 flutter build apk --release
 ```
@@ -101,10 +117,31 @@ The app's Firebase project configuration is present for `skill-swap-89bf0`. Befo
 3. For iOS/macOS Google sign-in, register each platform app in Firebase and add its generated reversed client ID as a URL scheme in the platform configuration.
 4. Create/enable Cloud Firestore and deploy the reviewed rules with `firebase deploy --only firestore:rules`.
 5. Confirm the Firebase Storage bucket is created (Cloud Storage may require the Blaze plan) and deploy the reviewed rules with `firebase deploy --only storage`.
-6. For Android Play Store releases, configure a release signing keystore and unique `applicationId` in `android/app/build.gradle.kts` (currently set to `com.example.skill_swap` with debug signing).
+6. For Android store releases, create an upload keystore, copy `android/key.properties.example` to `android/key.properties` and fill it in. Without it, release builds are signed with the debug key and stores reject them.
+7. Choose a permanent application ID (Google Play rejects `com.example.*`). Register it in Firebase, download the new `google-services.json`, then change `applicationId` in `android/app/build.gradle.kts`.
+8. Set a support address that you control in `lib/config/app_info.dart` and in `web/privacy.html`, `web/terms.html` and `web/delete-account.html`.
+9. Deploy the web app with `flutter clean`, `flutter pub get`, `flutter build web --release` and then `firebase deploy --only hosting`. The store listing can link to `/privacy` and `/delete-account`.
+
+**Notifications (needs the Blaze plan):**
+
+```bash
+cd functions && npm ci && npm test && cd ..
+firebase deploy --only functions
+```
+
+- Web also needs a Web Push key: Firebase Console > Project settings > Cloud Messaging, then build with `--dart-define=FCM_VAPID_KEY=...`.
+- iOS needs an APNs key uploaded to Firebase and the Push Notifications capability added in Xcode.
+
+**Calls:** some school and mobile networks block direct connections. For those, rent or run a TURN server and build with `--dart-define=TURN_URL=turn:host:3478 --dart-define=TURN_USERNAME=... --dart-define=TURN_CREDENTIAL=...`. These values can be extracted from the app, so use a limited account.
+
+**Photos on the web app:** allow the site to read the bucket once with `gcloud storage buckets update gs://skill-swap-89bf0.firebasestorage.app --cors-file=storage.cors.json`. Add your own domain to the file if you use one.
+
+**First storage rules deploy:** the Firebase CLI asks to let Storage rules read Firestore. Answer yes; chat files depend on it.
+
+Deploy `firestore.rules` and `storage.rules` before releasing an app build: blocking, withdrawing a request and account deletion depend on the new rules.
 
 ## Notes
 
 - Images other than the student photos were AI-generated. Replace the files in `assets/images/` (keeping the names) to use the original Figma artwork.
-- Home card favorites are currently in-memory UI state (session-only) and push notifications remain a future stretch enhancement.
+- Favourites, recent searches and saved filters are stored on the device per account.
 - Facebook sign-in remains disabled until its external provider configuration is available.

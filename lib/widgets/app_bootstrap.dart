@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+
+import '../theme/colors.dart';
+
+/// Runs [initialize] before showing [child]. If it fails, the user sees a
+/// message and a retry button instead of a blank screen.
+class AppBootstrap extends StatefulWidget {
+  const AppBootstrap({
+    super.key,
+    required this.initialize,
+    required this.child,
+  });
+
+  final Future<void> Function() initialize;
+  final Widget child;
+
+  @override
+  State<AppBootstrap> createState() => _AppBootstrapState();
+}
+
+class _AppBootstrapState extends State<AppBootstrap> {
+  late Future<void> _future = widget.initialize();
+
+  void _retry() {
+    setState(() {
+      _future = widget.initialize();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: _future,
+    builder: (context, snapshot) {
+      final done = snapshot.connectionState == ConnectionState.done;
+      if (done && !snapshot.hasError) return widget.child;
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData.dark(),
+        // Not `home`: that adds a navigator, which would reset the web address
+        // before the app has read which screen to open.
+        builder: (context, _) => Scaffold(
+          backgroundColor: AppColors.background,
+          body: Center(
+            child: !done
+                ? const CircularProgressIndicator(
+                    color: AppColors.accentCyan,
+                    semanticsLabel: 'Starting SkillSwap',
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'SkillSwap could not start. Check your internet '
+                          'connection, then try again.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: _retry,
+                          child: const Text('Try again'),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      );
+    },
+  );
+}

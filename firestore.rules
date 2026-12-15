@@ -24,6 +24,16 @@ service cloud.firestore {
       return verifiedStudent() && isNotSuspended();
     }
 
+    // True when neither student has blocked the other.
+    function notBlockedBetween(first, second) {
+      return !exists(
+          /databases/$(database)/documents/users/$(first)/blockedUsers/$(second)
+        )
+        && !exists(
+          /databases/$(database)/documents/users/$(second)/blockedUsers/$(first)
+        );
+    }
+
     function owns(uid) {
       return signedIn() && request.auth.uid == uid;
     }
@@ -223,7 +233,8 @@ service cloud.firestore {
         && data.updatedAt == request.time
         && exists(senderPath)
         && exists(receiverPath)
-        && validSwapRequestSkills(data);
+        && validSwapRequestSkills(data)
+        && notBlockedBetween(data.senderUid, data.receiverUid);
     }
 
     function isAcceptedRequestParticipant(requestId) {
@@ -278,16 +289,53 @@ service cloud.firestore {
           in get(conversationPath).data.participantUids;
     }
 
-    function validConversationMessage(data) {
+    function conversationIsNotBlocked(conversationId) {
+      let participants = get(
+        /databases/$(database)/documents/conversations/$(conversationId)
+      ).data.participantUids;
+      return notBlockedBetween(participants[0], participants[1]);
+    }
+
+    function validAttachment(requestId, messageId, data) {
+      return data is map
+        && data.keys().hasAll(['kind', 'path', 'name', 'contentType', 'size'])
+        && data.keys().hasOnly([
+          'kind', 'path', 'name', 'contentType', 'size', 'durationMs'
+        ])
+        && data.kind in ['image', 'video', 'voice', 'file']
+        && data.path == 'chat_media/' + requestId + '/' + request.auth.uid
+          + '/' + messageId
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && data.contentType is string
+        && data.contentType.size() <= 120
+        && data.size is int
+        && data.size > 0
+        && data.size <= (data.kind == 'video' ? 100 : 20) * 1024 * 1024
+        && (
+          !data.keys().hasAny(['durationMs'])
+          || (data.durationMs is int && data.durationMs >= 0)
+        );
+    }
+
+    // A message has text, an attachment, or both.
+    function validConversationMessage(requestId, messageId, data) {
       return data.keys().hasAll(['senderUid', 'text', 'createdAt'])
-        && data.keys().hasOnly(['senderUid', 'text', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'text', 'createdAt', 'attachment'])
+        && (
+          !data.keys().hasAny(['attachment'])
+          || validAttachment(requestId, messageId, data.attachment)
+        )
         && data.senderUid is string
         && data.senderUid.size() > 0
         && data.senderUid.size() <= 128
         && data.text is string
-        && data.text.size() > 0
         && data.text.size() <= 2000
-        && data.text.matches('^\\S([\\s\\S]*\\S)?$')
+        && (
+          data.text.matches('^\\S([\\s\\S]*\\S)?$')
+          || (data.text == '' && data.keys().hasAny(['attachment']))
+        )
         && data.createdAt is timestamp
         && data.createdAt == request.time;
     }
@@ -396,7 +444,8 @@ service cloud.firestore {
         && data.startsAt > request.time
         && data.createdAt == request.time
         && data.updatedAt == request.time
-        && validRescheduledSessionSource(data.requestId, data);
+        && validRescheduledSessionSource(data.requestId, data)
+        && notBlockedBetween(data.participantUids[0], data.participantUids[1]);
     }
 
     function replacementSessionIsCancelledAfter(data) {
@@ -434,6 +483,10 @@ service cloud.firestore {
             && request.auth.uid != current.proposedByUid
             && current.startsAt > request.time
             && replacementSessionIsCancelledAfter(current)
+            && notBlockedBetween(
+              current.participantUids[0],
+              current.participantUids[1]
+            )
           )
           || (
             current.status == 'pending'
@@ -480,7 +533,126 @@ service cloud.firestore {
       allow update: if verifiedStudent() && owns(uid)
         && !request.resource.data.diff(resource.data).affectedKeys()
           .hasAny(['rating', 'reviews']);
-      allow delete: if verifiedStudent() && false;
+      // Account deletion: a student may erase their own private record.
+      allow delete: if verifiedStudent() && request.auth.uid == uid;
+
+      match /blockedUsers/{targetUid} {
+        allow get, list: if verifiedStudent() && request.auth.uid == uid;
+        allow create: if verifiedStudent()
+          && request.auth.uid == uid
+          && targetUid != uid
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if verifiedStudent() && request.auth.uid == uid;
+      }
+
+      // Push notification tokens; the document ID is the token.
+      match /devices/{token} {
+        allow get, list, delete: if verifiedStudent() && request.auth.uid == uid;
+        allow create, update: if verifiedStudent()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['platform', 'updatedAt'])
+          && request.resource.data.platform in ['android', 'iOS', 'macOS', 'web']
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+
+    function isCallParticipant(call) {
+      return request.auth.uid == call.callerUid
+        || request.auth.uid == call.calleeUid;
+    }
+
+    function validCallCreate(data) {
+      let participants = get(
+        /databases/$(database)/documents/conversations/$(data.requestId)
+      ).data.participantUids;
+      return data.keys().hasOnly([
+          'requestId', 'callerUid', 'calleeUid', 'video', 'status', 'offer',
+          'answer', 'createdAt', 'updatedAt'
+        ])
+        && data.callerUid == request.auth.uid
+        && data.calleeUid != data.callerUid
+        && data.callerUid in participants
+        && data.calleeUid in participants
+        && data.video is bool
+        && data.status == 'ringing'
+        && data.offer is string
+        && data.offer.size() > 0
+        && data.offer.size() <= 100000
+        && data.answer == ''
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && notBlockedBetween(data.callerUid, data.calleeUid);
+    }
+
+    function validCallUpdate(current, next) {
+      return isCallParticipant(current)
+        && next.diff(current).affectedKeys().hasOnly([
+          'status', 'offer', 'answer', 'updatedAt'
+        ])
+        && next.updatedAt == request.time
+        && (
+          (
+            current.status == 'ringing'
+            && next.status == 'active'
+            && request.auth.uid == current.calleeUid
+            && next.offer == current.offer
+            && next.answer is string
+            && next.answer.size() > 0
+            && next.answer.size() <= 100000
+          )
+          || (
+            // Closing a call also erases its connection details.
+            next.offer == ''
+            && next.answer == ''
+            && (
+              (
+                next.status == 'ended'
+                && current.status in ['ringing', 'active']
+              )
+              || (
+                next.status == 'declined'
+                && current.status == 'ringing'
+                && request.auth.uid == current.calleeUid
+              )
+              || (
+                next.status == 'missed'
+                && current.status == 'ringing'
+                && request.auth.uid == current.callerUid
+              )
+            )
+          )
+        );
+    }
+
+    match /calls/{callId} {
+      allow get: if verifiedStudent() && isCallParticipant(resource.data);
+      allow list: if verifiedStudent()
+        && request.auth.uid == resource.data.calleeUid;
+      allow create: if signedIn() && validCallCreate(request.resource.data);
+      allow update: if verifiedStudent()
+        && validCallUpdate(resource.data, request.resource.data);
+      allow delete: if false;
+
+      match /candidates/{candidateId} {
+        function call() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        allow get, list: if verifiedStudent() && isCallParticipant(call());
+        allow create: if signedIn()
+          && isCallParticipant(call())
+          && call().status in ['ringing', 'active']
+          && request.resource.data.keys().hasOnly([
+            'fromUid', 'candidate', 'sdpMid', 'sdpMLineIndex'
+          ])
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.candidate is string
+          && request.resource.data.candidate.size() <= 2000;
+        allow update: if false;
+        allow delete: if verifiedStudent()
+          && resource.data.fromUid == request.auth.uid;
+      }
     }
 
     match /swapRequests/{requestId} {
@@ -502,6 +674,13 @@ service cloud.firestore {
         && resource.data.status == 'pending'
         && request.resource.data.status in ['accepted', 'rejected']
         && request.resource.data.status != resource.data.status
+        && (
+          request.resource.data.status == 'rejected'
+          || notBlockedBetween(
+            resource.data.senderUid,
+            resource.data.receiverUid
+          )
+        )
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status',
           'updatedAt'
@@ -511,7 +690,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
 
-      allow delete: if verifiedStudent() && false;
+      // The sender can withdraw a request that has not been answered yet.
+      allow delete: if signedIn()
+        && resource.data.senderUid == request.auth.uid
+        && resource.data.status == 'pending';
     }
 
     match /conversations/{requestId} {
@@ -540,7 +722,12 @@ service cloud.firestore {
           && isConversationParticipant(requestId);
         allow create: if signedIn()
           && isConversationParticipant(requestId)
-          && validConversationMessage(request.resource.data)
+          && conversationIsNotBlocked(requestId)
+          && validConversationMessage(
+            requestId,
+            messageId,
+            request.resource.data
+          )
           && request.resource.data.senderUid == request.auth.uid;
         allow update, delete: if verifiedStudent() && false;
       }

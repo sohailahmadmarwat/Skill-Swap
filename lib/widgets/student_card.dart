@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../theme/colors.dart';
 import 'user_avatar.dart';
+import 'tap_area.dart';
 
 // Reusable StatelessWidget: Card displaying student information in dark neon glassmorphism.
 // Demonstrates: StatelessWidget, Card, Row, Column, SizedBox, Container, CircleAvatar fallback,
@@ -83,23 +84,25 @@ class StudentCard extends StatelessWidget {
                         child: InkWell(
                           customBorder: const CircleBorder(),
                           onTap: onFavoriteToggle,
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF23224B),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.cardBorder),
-                            ),
-                            child: Icon(
-                              isFavorite
-                                  ? Icons.favorite
-                                  : Icons.favorite_border,
-                              color: isFavorite
-                                  ? Colors.redAccent
-                                  : AppColors.textSecondary,
-                              size: 19,
+                          child: TapArea(
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF23224B),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppColors.cardBorder),
+                              ),
+                              child: Icon(
+                                isFavorite
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
+                                color: isFavorite
+                                    ? Colors.redAccent
+                                    : AppColors.textSecondary,
+                                size: 19,
+                              ),
                             ),
                           ),
                         ),

@@ -8,12 +8,18 @@ import '../models/student.dart';
 import '../models/swap_request.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
+import '../utils/friendly_errors.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
 
 class SwapRequestsScreen extends StatefulWidget {
   const SwapRequestsScreen({super.key, this.firestoreService});
 
   final CloudFirestoreService? firestoreService;
+
+  /// How long a Decline can be undone before it is sent.
+  static const undoWindow = Duration(seconds: 5);
 
   @override
   State<SwapRequestsScreen> createState() => _SwapRequestsScreenState();
@@ -28,6 +34,66 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
   final Set<String> _openingChatRequestIds = {};
   final Set<String> _openingScheduleRequestIds = {};
 
+  /// Declines wait this long before being sent, so the user can Undo.
+  static const undoWindow = SwapRequestsScreen.undoWindow;
+  final Map<String, Timer> _pendingDeclines = {};
+
+  @override
+  void dispose() {
+    // Leaving the screen commits any decline that was not undone.
+    for (final entry in _pendingDeclines.entries.toList()) {
+      entry.value.cancel();
+      unawaited(
+        _service.rejectSwapRequest(entry.key).catchError((Object error) {
+          debugPrint('Could not send decline for ${entry.key}: $error');
+        }),
+      );
+    }
+    _pendingDeclines.clear();
+    super.dispose();
+  }
+
+  void _scheduleDecline(SwapRequest request) {
+    if (_pendingDeclines.containsKey(request.id) ||
+        _processingRequestIds.contains(request.id) ||
+        _respondedRequestIds.contains(request.id)) {
+      return;
+    }
+    setState(() {
+      _pendingDeclines[request.id] = Timer(undoWindow, () {
+        _pendingDeclines.remove(request.id);
+        if (mounted) unawaited(_respond(request, accept: false));
+      });
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: undoWindow,
+          content: const Text('Request declined.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _undoDecline(request.id),
+          ),
+        ),
+      );
+  }
+
+  void _undoDecline(String requestId) {
+    final timer = _pendingDeclines.remove(requestId);
+    if (timer == null) return;
+    timer.cancel();
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Decline undone. The request is still pending.'),
+        ),
+      );
+  }
+
   Future<Student?> _profileFor(String uid) =>
       _profileFutures.putIfAbsent(uid, () => _service.getPublicProfile(uid));
 
@@ -37,14 +103,8 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
     });
   }
 
-  String _actionError(Object error) {
-    if (error is FirebaseException) {
-      return error.message?.trim().isNotEmpty == true
-          ? error.message!
-          : 'Could not update the request (${error.code}).';
-    }
-    return 'Could not update the request: $error';
-  }
+  String _actionError(Object error) =>
+      friendlyError(error, action: 'update the request');
 
   String _chatError(Object error) {
     if (error is FirebaseException) {
@@ -92,15 +152,18 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       setState(() {
         _respondedRequestIds.add(request.id);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.cardBg,
-          content: Text(
-            accept ? 'Swap request accepted.' : 'Swap request rejected.',
-            style: const TextStyle(color: AppColors.accentCyan),
+      // A decline was already announced by the message that offered Undo.
+      if (accept) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.cardBg,
+            content: Text(
+              'Swap request accepted.',
+              style: TextStyle(color: AppColors.accentCyan),
+            ),
           ),
-        ),
-      );
+        );
+      }
       if (conversation != null) _navigateToChat(conversation);
     } catch (error) {
       if (!mounted) return;
@@ -120,6 +183,32 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
         });
       }
     }
+  }
+
+  Future<void> _withdraw(SwapRequest request) async {
+    if (_processingRequestIds.contains(request.id)) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Withdraw this request?',
+      message:
+          'It will disappear from the other student\'s list. You can send a '
+          'new request later.',
+      confirmLabel: 'Withdraw',
+      cancelLabel: 'Keep request',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _processingRequestIds.add(request.id));
+    String message = 'Request withdrawn.';
+    try {
+      await _service.withdrawSwapRequest(request.id);
+    } catch (error) {
+      message = friendlyError(error, action: 'withdraw the request');
+    }
+    if (!mounted) return;
+    setState(() => _processingRequestIds.remove(request.id));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _openChat(SwapRequest request) async {
@@ -207,6 +296,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
           backgroundColor: Colors.transparent,
           elevation: 0,
           leading: IconButton(
+            tooltip: 'Back',
             icon: const Icon(Icons.arrow_back, color: Colors.white),
             onPressed: () => Navigator.pop(context),
           ),
@@ -223,8 +313,8 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
             labelColor: AppColors.accentCyan,
             unselectedLabelColor: AppColors.textMuted,
             tabs: [
-              Tab(text: 'Incoming'),
-              Tab(text: 'Outgoing'),
+              Tab(text: 'Incoming', icon: Icon(Icons.move_to_inbox_outlined)),
+              Tab(text: 'Outgoing', icon: Icon(Icons.outbox_outlined)),
             ],
           ),
         ),
@@ -243,6 +333,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
               openingChatRequestIds: _openingChatRequestIds,
               openingScheduleRequestIds: _openingScheduleRequestIds,
               onOpenSchedule: _openSchedule,
+              pendingDeclineIds: _pendingDeclines.keys.toSet(),
+              onDecline: _scheduleDecline,
+              onUndoDecline: _undoDecline,
+              onWithdraw: _withdraw,
             ),
             _SwapRequestListTab(
               key: const ValueKey('outgoingRequestsTab'),
@@ -257,6 +351,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
               openingChatRequestIds: _openingChatRequestIds,
               openingScheduleRequestIds: _openingScheduleRequestIds,
               onOpenSchedule: _openSchedule,
+              pendingDeclineIds: _pendingDeclines.keys.toSet(),
+              onDecline: _scheduleDecline,
+              onUndoDecline: _undoDecline,
+              onWithdraw: _withdraw,
             ),
           ],
         ),
@@ -279,8 +377,16 @@ class _SwapRequestListTab extends StatefulWidget {
     required this.openingChatRequestIds,
     required this.openingScheduleRequestIds,
     required this.onOpenSchedule,
+    required this.pendingDeclineIds,
+    required this.onDecline,
+    required this.onWithdraw,
+    required this.onUndoDecline,
   });
 
+  final Set<String> pendingDeclineIds;
+  final ValueChanged<SwapRequest> onDecline;
+  final ValueChanged<String> onUndoDecline;
+  final ValueChanged<SwapRequest> onWithdraw;
   final CloudFirestoreService service;
   final bool incoming;
   final Future<Student?> Function(String uid) profileFor;
@@ -438,7 +544,10 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
                 request.id,
               ),
               onAccept: () => widget.onRespond(request, accept: true),
-              onReject: () => widget.onRespond(request, accept: false),
+              isDeclinePending: widget.pendingDeclineIds.contains(request.id),
+              onReject: () => widget.onDecline(request),
+              onUndoDecline: () => widget.onUndoDecline(request.id),
+              onWithdraw: () => widget.onWithdraw(request),
               onOpenChat: () => widget.onOpenChat(request),
               onOpenSchedule: () => widget.onOpenSchedule(request),
             );
@@ -463,8 +572,14 @@ class _SwapRequestCard extends StatelessWidget {
     required this.onReject,
     required this.onOpenChat,
     required this.onOpenSchedule,
+    required this.isDeclinePending,
+    required this.onUndoDecline,
+    required this.onWithdraw,
   });
 
+  final bool isDeclinePending;
+  final VoidCallback onUndoDecline;
+  final VoidCallback onWithdraw;
   final SwapRequest request;
   final bool incoming;
   final Future<Student?> profileFuture;
@@ -485,10 +600,10 @@ class _SwapRequestCard extends StatelessWidget {
     return '$day/$month/${date.year}';
   }
 
-  Color get _statusColor => switch (request.status) {
-    SwapRequestStatus.pending => AppColors.accentGold,
-    SwapRequestStatus.accepted => AppColors.accentCyan,
-    SwapRequestStatus.rejected => AppColors.accentPink,
+  AppStatus get _status => switch (request.status) {
+    SwapRequestStatus.pending => AppStatus.pending,
+    SwapRequestStatus.accepted => AppStatus.accepted,
+    SwapRequestStatus.rejected => AppStatus.declined,
   };
 
   Widget _buildProfile(BuildContext context) {
@@ -584,22 +699,7 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
-  Widget _buildStatus() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: _statusColor.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: _statusColor.withValues(alpha: 0.5)),
-    ),
-    child: Text(
-      request.status.name[0].toUpperCase() + request.status.name.substring(1),
-      style: TextStyle(
-        color: _statusColor,
-        fontSize: 11,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
+  Widget _buildStatus() => StatusBadge(_status);
 
   @override
   Widget build(BuildContext context) {
@@ -619,9 +719,18 @@ class _SwapRequestCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          _skillLine('Offered', request.offeredSkill, AppColors.accentCyan),
+          // Plain language: say who teaches what instead of Offered/Requested.
+          _skillLine(
+            incoming ? 'They teach' : 'You teach',
+            request.offeredSkill,
+            AppColors.accentCyan,
+          ),
           const SizedBox(height: 8),
-          _skillLine('Requested', request.requestedSkill, AppColors.accentPink),
+          _skillLine(
+            incoming ? 'You teach' : 'They teach',
+            request.requestedSkill,
+            AppColors.accentPink,
+          ),
           if (request.message != null &&
               request.message!.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
@@ -643,7 +752,7 @@ class _SwapRequestCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                _dateLabel(request.createdAt),
+                'Sent ${_dateLabel(request.createdAt)}',
                 style: const TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 11,
@@ -662,6 +771,22 @@ class _SwapRequestCard extends StatelessWidget {
               request.status == SwapRequestStatus.pending) ...[
             const SizedBox(height: 8),
             Align(alignment: Alignment.centerRight, child: _buildActions()),
+          ] else if (!incoming &&
+              request.status == SwapRequestStatus.pending) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Request sent — waiting for a reply. Chat and scheduling unlock once it is accepted.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: ValueKey('withdrawRequest-${request.id}'),
+                onPressed: isProcessing ? null : onWithdraw,
+                icon: const Icon(Icons.undo_rounded, size: 18),
+                label: Text(isProcessing ? 'Withdrawing...' : 'Withdraw'),
+              ),
+            ),
           ],
         ],
       ),
@@ -671,7 +796,7 @@ class _SwapRequestCard extends StatelessWidget {
   Widget _skillLine(String label, String skill, Color color) => Row(
     children: [
       SizedBox(
-        width: 78,
+        width: 84,
         child: Text(
           '$label:',
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
@@ -717,6 +842,30 @@ class _SwapRequestCard extends StatelessWidget {
         style: TextStyle(color: AppColors.accentCyan, fontSize: 12),
       );
     }
+    if (isDeclinePending) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.cancel_outlined,
+            color: AppColors.accentPink,
+            size: 16,
+          ),
+          const SizedBox(width: 6),
+          const Text(
+            'Declining...',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+          ),
+          const SizedBox(width: 6),
+          TextButton.icon(
+            key: ValueKey('undoDecline-${request.id}'),
+            onPressed: onUndoDecline,
+            icon: const Icon(Icons.undo_rounded, size: 18),
+            label: const Text('Undo'),
+          ),
+        ],
+      );
+    }
 
     return Wrap(
       spacing: 6,
@@ -725,7 +874,7 @@ class _SwapRequestCard extends StatelessWidget {
           key: ValueKey('rejectRequest-${request.id}'),
           onPressed: onReject,
           style: TextButton.styleFrom(foregroundColor: AppColors.accentPink),
-          child: const Text('Reject'),
+          child: const Text('Decline'),
         ),
         ElevatedButton(
           key: ValueKey('acceptRequest-${request.id}'),

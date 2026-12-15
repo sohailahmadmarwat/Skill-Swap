@@ -82,6 +82,12 @@ class _FakeRequestService extends CloudFirestoreService {
     if (error != null) throw error;
   }
 
+  final List<String> withdrawnRequestIds = [];
+
+  @override
+  Future<void> withdrawSwapRequest(String requestId) async =>
+      withdrawnRequestIds.add(requestId);
+
   @override
   Future<void> rejectSwapRequest(String requestId) async {
     rejectedRequestIds.add(requestId);
@@ -266,7 +272,7 @@ void main() {
     expect(find.text('Request Receiver'), findsOneWidget);
     expect(service.profileLookups, contains('receiver-uid'));
     expect(find.text('Accept'), findsNothing);
-    expect(find.text('Reject'), findsNothing);
+    expect(find.text('Decline'), findsNothing);
   });
 
   testWidgets('shows loading and separate empty states for both tabs', (
@@ -301,21 +307,21 @@ void main() {
 
     expect(find.text('Request Sender'), findsWidgets);
     expect(find.text('Computer Science'), findsWidgets);
-    expect(find.text('Offered:'), findsWidgets);
+    expect(find.text('They teach:'), findsWidgets);
     expect(find.text('Dart'), findsWidgets);
-    expect(find.text('Requested:'), findsWidgets);
+    expect(find.text('You teach:'), findsWidgets);
     expect(find.text('Design'), findsWidgets);
     expect(find.text('Let us exchange these skills.'), findsWidgets);
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Accepted'), findsOneWidget);
-    expect(find.text('02/01/2026'), findsWidgets);
+    expect(find.text('Sent 02/01/2026'), findsWidgets);
     expect(service.profileLookups, contains('sender-uid'));
 
     service.incoming.add([
       request(id: 'rejected-request', status: SwapRequestStatus.rejected),
     ]);
     await pumpUi(tester);
-    expect(find.text('Rejected'), findsOneWidget);
+    expect(find.text('Declined'), findsOneWidget);
   });
 
   testWidgets('shows profile loading errors with a retry action', (
@@ -375,8 +381,42 @@ void main() {
     await tester.ensureVisible(rejectButton);
     await tester.tap(rejectButton);
     await pumpUi(tester);
+    // Decline waits for the Undo window before it is sent.
+    expect(service.rejectedRequestIds, isEmpty);
+    expect(find.text('Request declined.'), findsOneWidget);
+    expect(find.text('Undo'), findsWidgets);
+
+    await tester.pump(SwapRequestsScreen.undoWindow);
+    await pumpUi(tester);
     expect(service.rejectedRequestIds, ['request-2']);
-    expect(find.text('Swap request rejected.'), findsOneWidget);
+    expect(find.text('Response saved'), findsWidgets);
+  });
+
+  testWidgets('declining can be undone before anything is sent', (
+    tester,
+  ) async {
+    final service = createService();
+    await openScreen(tester, service);
+    service.incoming.add([request()]);
+    await pumpUi(tester);
+
+    final rejectButton = find.byKey(const ValueKey('rejectRequest-request-1'));
+    await tester.ensureVisible(rejectButton);
+    await tester.tap(rejectButton);
+    await pumpUi(tester);
+    expect(find.text('Declining...'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('undoDecline-request-1')));
+    await pumpUi(tester);
+    await tester.pump(SwapRequestsScreen.undoWindow);
+    await pumpUi(tester);
+
+    expect(service.rejectedRequestIds, isEmpty);
+    expect(
+      find.byKey(const ValueKey('rejectRequest-request-1')),
+      findsOneWidget,
+    );
+    expect(find.text('Pending'), findsOneWidget);
   });
 
   testWidgets('action progress prevents repeated taps', (tester) async {
@@ -602,5 +642,36 @@ void main() {
     await pumpUi(tester);
 
     expect(find.text('My Sessions'), findsOneWidget);
+  });
+
+  testWidgets('a sent request can be withdrawn after confirming', (
+    tester,
+  ) async {
+    final service = _FakeRequestService();
+    addTearDown(service.close);
+    await tester.pumpWidget(
+      MaterialApp(home: SwapRequestsScreen(firestoreService: service)),
+    );
+    await tester.tap(find.text('Outgoing'));
+    await pumpUi(tester);
+    service.outgoing.add([
+      request(
+        id: 'mine',
+        senderUid: 'current-uid',
+        receiverUid: 'receiver-uid',
+        status: SwapRequestStatus.pending,
+      ),
+    ]);
+    await pumpUi(tester);
+
+    final withdraw = find.byKey(const ValueKey('withdrawRequest-mine'));
+    await tester.ensureVisible(withdraw);
+    await tester.tap(withdraw);
+    await pumpUi(tester);
+    expect(service.withdrawnRequestIds, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('confirmDialogConfirm')));
+    await pumpUi(tester);
+    expect(service.withdrawnRequestIds, ['mine']);
+    expect(find.text('Request withdrawn.'), findsOneWidget);
   });
 }

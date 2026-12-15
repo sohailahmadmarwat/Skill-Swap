@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
@@ -45,14 +46,21 @@ class _MatchingScreenState extends State<MatchingScreen> {
   bool _isRefreshing = false;
   String? _loadError;
 
+  void _onBlockedListChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    UserPreferences.instance.addListener(_onBlockedListChanged);
+    unawaited(UserPreferences.instance.ensureLoaded());
     _subscribeToProfiles();
   }
 
   @override
   void dispose() {
+    UserPreferences.instance.removeListener(_onBlockedListChanged);
     unawaited(_profilesSubscription?.cancel());
     super.dispose();
   }
@@ -195,7 +203,8 @@ class _MatchingScreenState extends State<MatchingScreen> {
         .where(
           (profile) =>
               profile.id != null &&
-              (currentUid == null || profile.id != currentUid),
+              (currentUid == null || profile.id != currentUid) &&
+              !UserPreferences.instance.isBlocked(profile.id),
         )
         .toList();
     profiles.sort((first, second) {
@@ -596,7 +605,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            height: 44,
+            height: 48,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: const Color(0x80161536),
@@ -624,7 +633,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            height: 46,
+            height: 48,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 backgroundColor: const Color(0xB3161536),
@@ -669,27 +678,35 @@ class _MatchingScreenState extends State<MatchingScreen> {
           const SizedBox(height: 6),
           GestureDetector(
             onTap: onTap,
-            child: Text(
-              student.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
+            behavior: HitTestBehavior.opaque,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 112),
+              child: Column(
+                children: [
+                  Text(
+                    student.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    skillSummary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            skillSummary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 11,
             ),
           ),
         ],

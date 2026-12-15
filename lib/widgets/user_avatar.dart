@@ -144,9 +144,31 @@ class _UserAvatarState extends State<UserAvatar> {
       ),
     );
 
+    final description = widget.name.trim().isEmpty
+        ? 'Profile picture'
+        : 'Profile picture of ${widget.name.trim()}';
     if (widget.onTap != null) {
-      return GestureDetector(onTap: widget.onTap, child: avatar);
+      // Tappable avatars get a 48x48 dp target and are announced as buttons.
+      return Semantics(
+        button: true,
+        label: description,
+        onTap: widget.onTap,
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(widthFactor: 1, heightFactor: 1, child: avatar),
+          ),
+        ),
+      );
     }
-    return avatar;
+    return Semantics(
+      image: true,
+      label: description,
+      excludeSemantics: true,
+      child: avatar,
+    );
   }
 }

@@ -9,9 +9,12 @@ import '../theme/colors.dart';
 // Demonstrates: StatelessWidget, Stack, Container, BoxDecoration, Image.asset,
 // Column, SizedBox, ElevatedButton, Text, and Navigation.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, this.sessionRestorer});
+  const SplashScreen({super.key, this.sessionRestorer, this.reopen});
 
   final Future<Student?> Function()? sessionRestorer;
+
+  /// The screen to open on top of Home once sign-in is restored.
+  final String? reopen;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -48,7 +51,9 @@ class _SplashScreenState extends State<SplashScreen> {
         throw StateError('The loaded profile has no user ID.');
       }
       UserSession.setAuthenticatedUser(uid: uid, profile: profile);
-      Navigator.pushReplacementNamed(context, '/home');
+      final navigator = Navigator.of(context);
+      navigator.pushReplacementNamed('/home');
+      if (widget.reopen case final screen?) navigator.pushNamed(screen);
     } on FirebaseAuthException catch (error) {
       _showRestoreError(error.message ?? 'Could not restore your sign-in.');
     } on UnverifiedGoogleAccountException {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
@@ -51,8 +52,11 @@ class _SearchScreenState extends State<SearchScreen> {
     'Others',
   ];
 
+  final UserPreferences _prefs = UserPreferences.instance;
+
   @override
   void dispose() {
+    _prefs.removeListener(_onPreferencesChanged);
     unawaited(_profilesSubscription?.cancel());
     _searchController.dispose();
     super.dispose();
@@ -61,7 +65,78 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _prefs.addListener(_onPreferencesChanged);
+    unawaited(_prefs.ensureLoaded());
     _subscribeToProfiles();
+  }
+
+  void _onPreferencesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _hasActiveFilter => _query.isNotEmpty || _selectedCategory != 'All';
+
+  void _applySearch(String query, {String? category}) {
+    _searchController.text = query;
+    _searchController.selection = TextSelection.collapsed(offset: query.length);
+    setState(() {
+      _query = _normalizeSearchText(query);
+      if (category != null) _selectedCategory = category;
+    });
+    unawaited(_prefs.addRecentSearch(query));
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _selectedCategory = 'All';
+    });
+  }
+
+  void _showSnack(String message, {SnackBarAction? action}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
+  }
+
+  Future<void> _saveCurrentFilter() async {
+    final filter = SavedFilter(
+      query: _searchController.text.trim(),
+      category: _selectedCategory,
+    );
+    final saved = await _prefs.saveFilter(filter);
+    if (!mounted) return;
+    _showSnack(
+      saved
+          ? 'Filter saved: ${filter.label}. Find it under Saved filters.'
+          : 'This filter is already saved.',
+    );
+  }
+
+  Future<void> _deleteSavedFilter(SavedFilter filter) async {
+    final index = await _prefs.removeFilter(filter);
+    if (!mounted) return;
+    _showSnack(
+      'Removed saved filter ${filter.label}.',
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => _prefs.insertFilter(index, filter),
+      ),
+    );
+  }
+
+  Future<void> _clearRecentSearches() async {
+    final previous = _prefs.recentSearches;
+    await _prefs.clearRecentSearches();
+    if (!mounted) return;
+    _showSnack(
+      'Recent searches cleared.',
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => _prefs.restoreRecentSearches(previous),
+      ),
+    );
   }
 
   Stream<List<Student>> _createProfilesStream() {
@@ -186,7 +261,8 @@ class _SearchScreenState extends State<SearchScreen> {
         .where(
           (student) =>
               student.id != null &&
-              (currentUid == null || student.id != currentUid),
+              (currentUid == null || student.id != currentUid) &&
+              !_prefs.isBlocked(student.id),
         )
         .toList();
     students.sort(
@@ -222,6 +298,22 @@ class _SearchScreenState extends State<SearchScreen> {
             : skillLabels[first]!.compareTo(skillLabels[second]!);
       });
     return keys.take(6).map((key) => skillLabels[key]!).toList();
+  }
+
+  // Recognition over recall: skills the user wants to learn come first,
+  // followed by the most popular skills on the platform.
+  List<String> get _suggestedSkills {
+    final suggestions = <String>[];
+    final seen = <String>{};
+    for (final skill in [
+      ...UserSession.currentUser.learnSkills,
+      ..._popularSkills,
+    ]) {
+      final key = _normalizeSearchText(skill);
+      if (key.isEmpty || !seen.add(key)) continue;
+      suggestions.add(skill.trim());
+    }
+    return suggestions.take(8).toList();
   }
 
   // Filter real profiles by query and the selected teaching-skill category.
@@ -284,7 +376,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Search Input Bar with Filter Action Icon
+                // Search Input Bar
                 Container(
                   decoration: BoxDecoration(
                     color: const Color(0x80161536),
@@ -295,13 +387,18 @@ class _SearchScreenState extends State<SearchScreen> {
                     key: const ValueKey('student-search-input'),
                     controller: _searchController,
                     style: const TextStyle(color: Colors.white),
+                    textInputAction: TextInputAction.search,
                     onChanged: (val) {
                       setState(() {
                         _query = _normalizeSearchText(val);
                       });
                     },
+                    onSubmitted: (value) =>
+                        unawaited(_prefs.addRecentSearch(value)),
                     decoration: InputDecoration(
-                      hintText: 'Search students, skills, or departments...',
+                      labelText: 'Search students',
+                      hintText: 'Name, skill or department',
+                      filled: false,
                       hintStyle: const TextStyle(
                         color: AppColors.textMuted,
                         fontSize: 13,
@@ -311,25 +408,35 @@ class _SearchScreenState extends State<SearchScreen> {
                         color: AppColors.accentCyan,
                         size: 20,
                       ),
-                      suffixIcon:
-                          (_query.isNotEmpty || _selectedCategory != 'All')
-                          ? IconButton(
-                              tooltip: 'Clear search and filters',
-                              icon: const Icon(
-                                Icons.close,
-                                color: AppColors.textMuted,
-                                size: 18,
-                              ),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _query = '';
-                                  _selectedCategory = 'All';
-                                });
-                              },
+                      suffixIcon: _hasActiveFilter
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  key: const ValueKey('saveFilterButton'),
+                                  tooltip: 'Save this filter',
+                                  icon: const Icon(
+                                    Icons.bookmark_add_outlined,
+                                    color: AppColors.accentCyan,
+                                    size: 20,
+                                  ),
+                                  onPressed: _saveCurrentFilter,
+                                ),
+                                IconButton(
+                                  tooltip: 'Clear search and filters',
+                                  icon: const Icon(
+                                    Icons.close,
+                                    color: AppColors.textSecondary,
+                                    size: 20,
+                                  ),
+                                  onPressed: _clearFilters,
+                                ),
+                              ],
                             )
                           : null,
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 14,
@@ -337,11 +444,12 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
-                // Horizontal Category Filter Pills: [All], [Coding], [Design]...
+                // Category filter pills (48dp tall; selection shown by a
+                // check icon + bold text, not colour alone)
                 SizedBox(
-                  height: 38,
+                  height: 48,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: _categories.length,
@@ -350,41 +458,57 @@ class _SearchScreenState extends State<SearchScreen> {
                     itemBuilder: (context, index) {
                       final cat = _categories[index];
                       final isSelected = _selectedCategory == cat;
-                      return GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _selectedCategory = cat;
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: isSelected
-                                ? AppColors.primaryGradient
-                                : null,
-                            color: isSelected ? null : const Color(0x80161536),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
+                      void select() => setState(() => _selectedCategory = cat);
+                      return Semantics(
+                        button: true,
+                        onTap: select,
+                        selected: isSelected,
+                        label: 'Category $cat',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(24),
+                          onTap: select,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            decoration: BoxDecoration(
+                              gradient: isSelected
+                                  ? AppColors.primaryGradient
+                                  : null,
                               color: isSelected
-                                  ? Colors.transparent
-                                  : AppColors.cardBorder,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              cat,
-                              style: TextStyle(
+                                  ? null
+                                  : const Color(0x80161536),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
                                 color: isSelected
-                                    ? Colors.white
-                                    : AppColors.textSecondary,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                                fontSize: 13,
+                                    ? Colors.transparent
+                                    : AppColors.cardBorder,
                               ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isSelected) ...[
+                                  const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Text(
+                                  cat,
+                                  style: TextStyle(
+                                    color: isSelected
+                                        ? Colors.white
+                                        : AppColors.textSecondary,
+                                    fontWeight: isSelected
+                                        ? FontWeight.bold
+                                        : FontWeight.w500,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -392,45 +516,71 @@ class _SearchScreenState extends State<SearchScreen> {
                     },
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
 
-                // Popular Skills Section
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Popular Skills',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        _searchController.clear();
-                        setState(() {
-                          _query = '';
-                          _selectedCategory = 'All';
-                        });
-                      },
-                      child: const Text(
-                        'See All',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.accentCyan,
-                          fontWeight: FontWeight.w600,
+                // Saved filters (one-tap re-apply)
+                if (_prefs.savedFilters.isNotEmpty) ...[
+                  _sectionHeader('Saved filters'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final filter in _prefs.savedFilters)
+                        InputChip(
+                          key: ValueKey('savedFilter-${filter.encode()}'),
+                          avatar: const Icon(
+                            Icons.bookmark_rounded,
+                            size: 16,
+                            color: AppColors.accentCyan,
+                          ),
+                          label: Text(filter.label),
+                          onPressed: () => _applySearch(
+                            filter.query,
+                            category: filter.category,
+                          ),
+                          deleteButtonTooltipMessage: 'Remove saved filter',
+                          onDeleted: () => _deleteSavedFilter(filter),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
 
-                // Popular Skills Chips Wrap
-                if (_popularSkills.isEmpty)
+                // Recent searches (recognition over recall)
+                if (_query.isEmpty && _prefs.recentSearches.isNotEmpty) ...[
+                  _sectionHeader(
+                    'Recent searches',
+                    trailing: TextButton(
+                      onPressed: _clearRecentSearches,
+                      child: const Text('Clear'),
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final recent in _prefs.recentSearches)
+                        ActionChip(
+                          key: ValueKey('recentSearch-$recent'),
+                          avatar: const Icon(
+                            Icons.history_rounded,
+                            size: 16,
+                            color: AppColors.textSecondary,
+                          ),
+                          label: Text(recent),
+                          tooltip: 'Search for $recent again',
+                          onPressed: () => _applySearch(recent),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                // Suggested skills
+                _sectionHeader('Suggested skills'),
+                if (_suggestedSkills.isEmpty)
                   const Text(
-                    'Student skills will appear here when profiles are available.',
+                    'Skill suggestions will appear here when profiles are available.',
                     style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 12,
@@ -439,73 +589,31 @@ class _SearchScreenState extends State<SearchScreen> {
                 else
                   Wrap(
                     spacing: 8,
-                    runSpacing: 8,
-                    children: _popularSkills.map((skill) {
-                      return GestureDetector(
-                        onTap: () {
-                          _searchController.text = skill;
-                          setState(() {
-                            _query = _normalizeSearchText(skill);
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A193D),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.3),
+                    runSpacing: 4,
+                    children: _suggestedSkills
+                        .map(
+                          (skill) => ActionChip(
+                            avatar: const Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 16,
+                              color: AppColors.accentGold,
                             ),
+                            label: Text(skill),
+                            tooltip: 'Find students who know $skill',
+                            onPressed: () => _applySearch(skill),
                           ),
-                          child: Text(
-                            skill,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                        )
+                        .toList(),
                   ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
 
-                // Available Students Section Header
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Available Students',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _query = '';
-                          _searchController.clear();
-                          _selectedCategory = 'All';
-                        });
-                      },
-                      child: const Text(
-                        'See All',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.accentCyan,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                // Results header with live count (system status)
+                _sectionHeader(
+                  _hasActiveFilter
+                      ? 'Results (${filtered.length})'
+                      : 'Available Students (${filtered.length})',
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 4),
 
                 // Available Students List
                 if (_loadError != null) _buildErrorNotice(),
@@ -529,8 +637,31 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _openStudentProfile(Student student) {
+    unawaited(_prefs.addRecentSearch(_searchController.text));
     Navigator.pushNamed(context, '/student-detail', arguments: student);
   }
+
+  Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 
   Widget _buildLoadingNotice() => const Padding(
     padding: EdgeInsets.symmetric(vertical: 36),
@@ -560,7 +691,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildEmptyState() {
     final noProfiles = _otherStudents.isEmpty;
-    final hasFilters = _query.isNotEmpty || _selectedCategory != 'All';
+    final hasFilters = _hasActiveFilter;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 32),
       child: Column(
@@ -573,8 +704,9 @@ class _SearchScreenState extends State<SearchScreen> {
           const SizedBox(height: 12),
           Text(
             noProfiles
-                ? 'No other students have joined yet.'
-                : 'No students found matching your criteria.',
+                ? 'No other students have joined yet. Pull down to refresh.'
+                : 'No students match this search. Try a shorter word, '
+                      'another category, or clear the filters.',
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppColors.textSecondary,
@@ -584,13 +716,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (hasFilters) ...[
             const SizedBox(height: 8),
             TextButton(
-              onPressed: () {
-                _searchController.clear();
-                setState(() {
-                  _query = '';
-                  _selectedCategory = 'All';
-                });
-              },
+              onPressed: _clearFilters,
               child: const Text('Clear search and filters'),
             ),
           ],
@@ -706,6 +832,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         Icons.star,
                         color: AppColors.accentGold,
                         size: 14,
+                        semanticLabel: 'Rating',
                       ),
                       const SizedBox(width: 3),
                       Text(
@@ -722,21 +849,26 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Tooltip(
-              message: 'Send swap request',
+            Semantics(
+              button: true,
+              label: 'Send request to ${student.name}',
+              // The label replaces the button's own semantics, so the action
+              // has to be repeated here for screen readers.
+              onTap: () => _openRequest(student),
+              excludeSemantics: true,
               child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () {
-                  Navigator.pushNamed(context, '/request', arguments: student);
-                },
+                key: ValueKey('search-request-${student.id}'),
+                borderRadius: BorderRadius.circular(24),
+                onTap: () => _openRequest(student),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
                   ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.primary.withValues(alpha: 0.4),
@@ -747,13 +879,13 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.add, color: Colors.white, size: 17),
-                      SizedBox(width: 3),
+                      Icon(Icons.send_rounded, color: Colors.white, size: 16),
+                      SizedBox(width: 4),
                       Text(
-                        'Swap',
+                        'Request',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 12,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -766,6 +898,11 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ),
     );
+  }
+
+  void _openRequest(Student student) {
+    unawaited(_prefs.addRecentSearch(_searchController.text));
+    Navigator.pushNamed(context, '/request', arguments: student);
   }
 
   // Bottom Navigation Bar with Search selected

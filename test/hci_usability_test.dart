@@ -142,6 +142,8 @@ void main() {
         120,
         scrollable: find.byType(Scrollable).last,
       );
+      await tester.ensureVisible(find.text('Log Out'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Log Out'));
       await tester.pumpAndSettle();
 
