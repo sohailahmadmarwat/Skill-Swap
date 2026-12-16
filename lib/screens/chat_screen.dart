@@ -157,6 +157,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _sendError(Object error) {
     if (error is FirebaseException) {
+      // File storage is missing, full or not set up: retrying cannot help.
+      const storageUnavailable = {
+        'object-not-found',
+        'bucket-not-found',
+        'project-not-found',
+        'quota-exceeded',
+      };
+      if (storageUnavailable.contains(error.code)) {
+        debugPrint('File storage unavailable: $error');
+        return 'Files cannot be sent right now. You can still send text messages.';
+      }
       return error.code == 'permission-denied' ||
               error.code == 'unauthenticated'
           ? 'You are not allowed to send messages in this conversation.'

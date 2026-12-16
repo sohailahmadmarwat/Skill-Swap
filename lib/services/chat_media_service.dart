@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 import '../models/chat_attachment.dart';
+import 'cloudinary.dart';
 
 /// Something the user chose to send, before it is uploaded.
 class OutgoingMedia {
@@ -85,12 +86,17 @@ class ChatUpload {
 }
 
 class ChatMediaService {
-  ChatMediaService({FirebaseStorage? storage, FirebaseAuth? auth})
-    : _storageOverride = storage,
-      _authOverride = auth;
+  ChatMediaService({
+    FirebaseStorage? storage,
+    FirebaseAuth? auth,
+    Cloudinary? cloudinary,
+  }) : _storageOverride = storage,
+       _authOverride = auth,
+       _cloudinary = cloudinary ?? Cloudinary();
 
   final FirebaseStorage? _storageOverride;
   final FirebaseAuth? _authOverride;
+  final Cloudinary _cloudinary;
 
   FirebaseStorage get _storage => _storageOverride ?? FirebaseStorage.instance;
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
@@ -114,6 +120,28 @@ class ChatMediaService {
       senderUid: uid,
       messageId: messageId,
     );
+    final attachment = ChatAttachment(
+      kind: media.kind,
+      path: path,
+      name: name,
+      contentType: media.contentType,
+      size: media.size,
+      duration: media.duration,
+    );
+    if (Cloudinary.enabled) {
+      final upload = _cloudinary.upload(
+        path: path,
+        contentType: media.contentType,
+        fileName: name,
+        bytes: media.bytes,
+        filePath: media.filePath,
+      );
+      return ChatUpload(
+        progress: upload.progress,
+        done: upload.url.then((_) => attachment),
+        cancel: upload.cancel,
+      );
+    }
     final ref = _storage.ref(path);
     final metadata = SettableMetadata(
       contentType: media.contentType,
@@ -130,16 +158,7 @@ class ChatMediaService {
       progress: task.snapshotEvents
           .where((event) => event.totalBytes > 0)
           .map((event) => event.bytesTransferred / event.totalBytes),
-      done: task.then(
-        (_) => ChatAttachment(
-          kind: media.kind,
-          path: path,
-          name: name,
-          contentType: media.contentType,
-          size: media.size,
-          duration: media.duration,
-        ),
-      ),
+      done: task.then((_) => attachment),
       cancel: () async {
         await task.cancel();
       },
@@ -148,11 +167,27 @@ class ChatMediaService {
 
   Future<Uint8List?> imageBytes(ChatAttachment attachment) =>
       _cached(_images, attachment.path, () {
+        if (Cloudinary.enabled) {
+          return _cloudinary.read(
+            Cloudinary.urlFor(
+              attachment.path,
+              attachment.contentType,
+              attachment.name,
+            ),
+          );
+        }
         return _storage.ref(attachment.path).getData(ChatAttachment.maxBytes);
       });
 
   Future<String> downloadUrl(ChatAttachment attachment) =>
-      _cached(_urls, attachment.path, () {
+      _cached(_urls, attachment.path, () async {
+        if (Cloudinary.enabled) {
+          return Cloudinary.urlFor(
+            attachment.path,
+            attachment.contentType,
+            attachment.name,
+          );
+        }
         return _storage.ref(attachment.path).getDownloadURL();
       });
 

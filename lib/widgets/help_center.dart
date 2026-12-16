@@ -29,18 +29,21 @@ const helpFaqs = <({String question, String answer})>[
     answer:
         'Open your chat and tap the phone icon, then choose Video or Voice. '
         'Both of you need SkillSwap open, or notifications turned on to hear '
-        'about the call. Calls are not recorded.',
+        'about the call. In a video call, tap Share screen to show your '
+        'screen. Calls are not recorded.',
   ),
   (
     question: 'What can I send in a chat?',
     answer:
         'Tap + for photos, videos (up to 100 MB) and documents (Word, PDF, PowerPoint, Excel or text, '
-        'up to 20 MB). Tap the microphone to record a voice message, then '
+        'up to 10 MB). Tap the microphone to record a voice message, then '
         'Send or Cancel.',
   ),
   (
     question: 'How do I turn notifications on or off?',
-    answer: 'Open the menu → Account & Privacy → Notify me on this device.',
+    answer:
+        'Open the menu → Account & Privacy → Notify me on this device. '
+        'Session reminders have their own switch there.',
   ),
   (
     question: 'Can I take back a request I sent?',

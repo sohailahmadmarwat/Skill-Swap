@@ -128,12 +128,9 @@ class _LoginScreenState extends State<LoginScreen> {
     } on GoogleSignInException catch (error) {
       if (error.code != GoogleSignInExceptionCode.canceled &&
           error.code != GoogleSignInExceptionCode.interrupted) {
+        debugPrint('Google sign-in failed: $error');
         _showError(
-          _messageWithCode(
-            'Google Sign-In failed',
-            error.description,
-            error.code.name,
-          ),
+          'Google sign-in did not work. Try again, or use your email and password.',
         );
       }
     } on FirebaseAuthException catch (error) {

@@ -7,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'call_service.dart';
 import 'cloud_firestore_services.dart';
+import 'device_bridge.dart';
 
 enum CallPhase { incoming, preparing, ringing, connecting, connected, ended }
 
@@ -23,6 +24,10 @@ abstract class CallController extends ChangeNotifier {
   bool get speakerOn;
   bool get canSwitchSpeaker;
 
+  bool get canShareScreen => false;
+  bool get sharingScreen => false;
+  bool get peerSharingScreen => false;
+
   Widget? buildLocalVideo();
   Widget? buildRemoteVideo();
 
@@ -33,6 +38,9 @@ abstract class CallController extends ChangeNotifier {
   void toggleMute();
   void toggleCamera();
   void toggleSpeaker();
+
+  /// Starts or stops sharing. Returns what went wrong, or null.
+  Future<String?> toggleScreenShare() async => null;
 }
 
 const _turnUrl = String.fromEnvironment('TURN_URL');
@@ -104,6 +112,13 @@ class WebRtcCallController extends CallController {
   MediaStream? _localStream;
   RTCVideoRenderer? _localRenderer;
   RTCVideoRenderer? _remoteRenderer;
+
+  /// Sends the camera picture, or the screen while it is shared.
+  RTCRtpSender? _videoSender;
+  MediaStream? _screenStream;
+  RTCDataChannel? _screenChannel;
+  bool _peerSharingScreen = false;
+  bool _screenBusy = false;
   StreamSubscription<Call?>? _statusSubscription;
   StreamSubscription<CallCandidate>? _candidateSubscription;
   final List<RTCIceCandidate> _unsent = [];
@@ -130,6 +145,24 @@ class WebRtcCallController extends CallController {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
+  @override
+  bool get sharingScreen => _screenStream != null;
+  @override
+  bool get peerSharingScreen => _peerSharingScreen;
+
+  /// Phone browsers cannot share a screen, and iPhones need a separate app
+  /// extension for it.
+  @override
+  bool get canShareScreen {
+    if (!video || (_phase != CallPhase.connected && !sharingScreen)) {
+      return false;
+    }
+    final phone =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    return kIsWeb ? !phone : DeviceBridge.isAndroid;
+  }
+
   bool get _over => _disposed || _phase == CallPhase.ended;
 
   void _setPhase(CallPhase value) {
@@ -141,7 +174,7 @@ class WebRtcCallController extends CallController {
   @override
   Widget? buildLocalVideo() {
     final renderer = _localRenderer;
-    if (!video || renderer == null || _cameraOff) return null;
+    if (!video || renderer == null || _cameraOff || sharingScreen) return null;
     return RTCVideoView(
       renderer,
       mirror: true,
@@ -155,9 +188,15 @@ class WebRtcCallController extends CallController {
     if (!video || renderer == null || _phase != CallPhase.connected) {
       return null;
     }
-    return RTCVideoView(
-      renderer,
-      objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+    return OrientationBuilder(
+      // A shared screen is shown whole, so nothing at the edges is lost. So is
+      // a phone camera on a wide screen, where filling it shows half a face.
+      builder: (context, orientation) => RTCVideoView(
+        renderer,
+        objectFit: _peerSharingScreen || orientation == Orientation.landscape
+            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
+            : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      ),
     );
   }
 
@@ -242,7 +281,105 @@ class WebRtcCallController extends CallController {
         }
       };
     for (final track in _localStream!.getTracks()) {
-      await peer.addTrack(track, _localStream!);
+      final sender = await peer.addTrack(track, _localStream!);
+      if (track.kind == 'video') _videoSender = sender;
+    }
+    if (!video) return;
+    // Tells the other side to show the whole picture. Both sides open the same
+    // channel, so an older app version simply ignores it.
+    final channel = await peer.createDataChannel(
+      'screen',
+      RTCDataChannelInit()
+        ..negotiated = true
+        ..id = 1,
+    );
+    _screenChannel = channel;
+    channel
+      ..onMessage = (message) {
+        if (_over || message.isBinary) return;
+        _peerSharingScreen = message.text == 'on';
+        notifyListeners();
+      }
+      ..onDataChannelState = (state) {
+        if (state == RTCDataChannelState.RTCDataChannelOpen && sharingScreen) {
+          _announceScreen();
+        }
+      };
+  }
+
+  void _announceScreen() {
+    final channel = _screenChannel;
+    if (channel?.state != RTCDataChannelState.RTCDataChannelOpen) return;
+    unawaited(
+      _ignoreErrors(
+        channel!.send(RTCDataChannelMessage(sharingScreen ? 'on' : 'off')),
+      ),
+    );
+  }
+
+  @override
+  Future<String?> toggleScreenShare() async {
+    if (_screenBusy || _over) return null;
+    _screenBusy = true;
+    try {
+      sharingScreen ? await _stopScreen() : await _startScreen();
+      return null;
+    } catch (error) {
+      debugPrint('Screen sharing: $error');
+      await _ignoreErrors(_stopScreen());
+      // Closing the browser's own window is a choice, not a problem.
+      if ('$error'.contains('NotAllowedError')) return null;
+      return 'Your screen could not be shared. The call continues as before.';
+    } finally {
+      _screenBusy = false;
+    }
+  }
+
+  Future<void> _startScreen() async {
+    final sender = _videoSender;
+    if (sender == null) return;
+    if (DeviceBridge.isAndroid) {
+      // Android wants permission first, then the notification, then capture.
+      if (!await Helper.requestCapturePermission(fullScreenOnly: true)) return;
+      if (_over) return;
+      await DeviceBridge.startScreenShare();
+    }
+    final stream = await navigator.mediaDevices.getDisplayMedia({
+      'video': true,
+      'audio': false,
+    });
+    _screenStream = stream;
+    // The call may have ended while the user was choosing a window.
+    if (_over) return _stopScreen();
+    final track = stream.getVideoTracks().first;
+    // The browser has its own Stop sharing button.
+    track.onEnded = () {
+      if (identical(_screenStream, stream)) unawaited(toggleScreenShare());
+    };
+    await sender.replaceTrack(track);
+    _announceScreen();
+    notifyListeners();
+  }
+
+  Future<void> _stopScreen() async {
+    final stream = _screenStream;
+    _screenStream = null;
+    if (!_over) {
+      final camera = _localStream?.getVideoTracks();
+      if (stream != null && camera != null && camera.isNotEmpty) {
+        await _ignoreErrors(
+          _videoSender?.replaceTrack(camera.first) ?? Future<void>.value(),
+        );
+      }
+      _announceScreen();
+      notifyListeners();
+    }
+    for (final track in stream?.getTracks() ?? <MediaStreamTrack>[]) {
+      await _ignoreErrors(track.stop());
+    }
+    if (stream != null) await _ignoreErrors(stream.dispose());
+    if (DeviceBridge.isAndroid) {
+      await _ignoreErrors(DeviceBridge.stopScreenShare());
     }
   }
 
@@ -403,8 +540,11 @@ class WebRtcCallController extends CallController {
     for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
       await _ignoreErrors(track.stop());
     }
+    if (video) await _stopScreen();
     final peer = _peer;
     final stream = _localStream;
+    _videoSender = null;
+    _screenChannel = null;
     final renderers = [_localRenderer, _remoteRenderer];
     _peer = null;
     _localStream = null;

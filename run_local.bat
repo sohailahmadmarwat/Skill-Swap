@@ -6,7 +6,7 @@ if /i "%~1"=="rebuild" goto build
 if exist "build\web\index.html" goto start
 :build
 echo Building the app. This takes a few minutes, and only happens once...
-call flutter build web --release
+call flutter build web --release --pwa-strategy=none
 if errorlevel 1 goto end
 :start
 node tool/serve.mjs

@@ -99,6 +99,10 @@ void main() {
   }
 
   Future<void> submitPassword(WidgetTester tester, String password) async {
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('deleteAccountButton')),
+      120,
+    );
     await tester.tap(find.byKey(const ValueKey('deleteAccountButton')));
     await tester.pumpAndSettle();
     await tester.enterText(
