@@ -1,6 +1,6 @@
 enum AttachmentKind { image, video, voice, file }
 
-/// A photo, video, voice message or document stored in Cloud Storage and linked from
+/// A photo, video, voice message or document stored online and linked from
 /// a chat message.
 class ChatAttachment {
   const ChatAttachment({
@@ -12,7 +12,8 @@ class ChatAttachment {
     this.duration,
   });
 
-  static const maxBytes = 20 * 1024 * 1024;
+  /// Cloudinary's free plan refuses larger photos and documents.
+  static const maxBytes = 10 * 1024 * 1024;
   static const maxVideoBytes = 100 * 1024 * 1024;
 
   /// Short enough that a recording from a phone stays under [maxVideoBytes].

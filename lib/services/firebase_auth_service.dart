@@ -40,6 +40,10 @@ class FirebaseAuthService {
   );
   static const _googleServerClientId = String.fromEnvironment(
     'GOOGLE_SIGN_IN_SERVER_CLIENT_ID',
+    // Public web client ID of the skill-swap-89bf0 Firebase project. Android
+    // sign-in needs it, and google-services.json does not include one.
+    defaultValue:
+        '610023673672-681pe8agl81k7idvpg5dr1fgsdilu355.apps.googleusercontent.com',
   );
 
   bool get supportsGoogleSignIn =>

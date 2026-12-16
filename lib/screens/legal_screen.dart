@@ -39,18 +39,21 @@ const privacySections = <LegalSection>[
   (
     title: 'Where it is stored',
     body:
-        'Data is stored with Google Firebase (Authentication, Cloud Firestore '
-        'and Cloud Storage), which also delivers notifications. Recent searches, saved filters and favourites '
+        'Data is stored with Google Firebase, which also delivers '
+        'notifications. Photos, videos, voice messages and documents are '
+        'stored with Cloudinary, and anyone who has the link to a file can '
+        'open it. Recent searches, saved filters and favourites '
         'stay on your device.',
   ),
   (
     title: 'Deleting your data',
     body:
         'Open the menu, then Account & Privacy, then Delete account. This '
-        'removes your sign-in, profile, photos, private record and block list, '
+        'removes your sign-in, profile, private record and block list, '
         'and closes pending requests and upcoming sessions. Messages, answered '
         'files you sent, requests, past sessions, ratings and reports are kept for the other '
-        'student and for safety, without your profile attached.',
+        'student and for safety, without your profile attached. To have the '
+        'photos and files themselves erased, contact us.',
   ),
   (title: 'Contact', body: 'Privacy questions or requests: $supportEmail'),
 ];

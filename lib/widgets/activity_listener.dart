@@ -12,7 +12,9 @@ import '../screens/call_screen.dart';
 import '../services/call_controller.dart';
 import '../services/call_service.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/device_bridge.dart';
 import '../services/push_notifications.dart';
+import '../services/session_reminders.dart';
 import '../services/user_preferences.dart';
 
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -97,8 +99,19 @@ class _ActivityListenerState extends State<ActivityListener> {
         if (uid == _uid) return;
         _uid = uid;
         _restart();
-        if (uid != null) unawaited(PushNotifications.instance.restore());
+        if (uid != null) {
+          unawaited(PushNotifications.instance.restore());
+        } else {
+          unawaited(SessionReminders.instance.clear());
+        }
       }),
+    );
+    const schedule = (name: '/schedule', argument: null);
+    unawaited(SessionReminders.instance.restore());
+    SessionReminders.instance.onDue = (reminder) =>
+        _announce('${reminder.title}.', schedule);
+    unawaited(
+      DeviceBridge.onReminderTapped(() => ActivityListener._open(schedule)),
     );
     if (PushNotifications.instance.supported) _listenForNotifications();
   }
@@ -171,6 +184,14 @@ class _ActivityListenerState extends State<ActivityListener> {
       ..add(
         service.watchScheduledSessions().listen((items) {
           final now = DateTime.now();
+          unawaited(
+            SessionReminders.instance.sync(
+              uid: uid,
+              sessions: items,
+              nameOf: (partner) async =>
+                  (await service.getPublicProfile(partner))?.name,
+            ),
+          );
           final pending = items
               .where(
                 (item) =>

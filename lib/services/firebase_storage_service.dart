@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'cloudinary.dart';
+
 class FirebaseStorageService {
   FirebaseStorageService({FirebaseStorage? storage, FirebaseAuth? auth})
     : _storage = storage ?? FirebaseStorage.instance,
@@ -61,6 +63,18 @@ class FirebaseStorageService {
     }
 
     final bytes = await file.readAsBytes();
+    if (Cloudinary.enabled) {
+      // A new name each time: an unsigned upload cannot replace a file.
+      final version = DateTime.now().millisecondsSinceEpoch;
+      return Cloudinary()
+          .upload(
+            path: 'profile_photos/$uid/${objectName}_$version',
+            contentType: _contentType(file),
+            fileName: file.name,
+            bytes: bytes,
+          )
+          .url;
+    }
     final reference = _storage.ref('profile_photos/$uid/$objectName');
     await reference.putData(
       bytes,

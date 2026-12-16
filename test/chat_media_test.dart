@@ -43,6 +43,19 @@ class _FakeCall extends CallController {
   @override
   bool get canSwitchSpeaker => false;
   @override
+  bool canShareScreen = false;
+  @override
+  bool sharingScreen = false;
+  @override
+  bool peerSharingScreen = false;
+  @override
+  Future<String?> toggleScreenShare() async {
+    sharingScreen = !sharingScreen;
+    notifyListeners();
+    return null;
+  }
+
+  @override
   Widget? buildLocalVideo() => null;
   @override
   Widget? buildRemoteVideo() => null;
@@ -82,7 +95,7 @@ void main() {
 
   test('empty and oversized files are refused with advice', () {
     expect(media(0).problem, contains('empty'));
-    expect(media(ChatAttachment.maxBytes + 1).problem, contains('20.0 MB'));
+    expect(media(ChatAttachment.maxBytes + 1).problem, contains('10.0 MB'));
     expect(media(10).problem, isNull);
   });
 
@@ -293,5 +306,38 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('closeCallButton')));
     await tester.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('sharing the screen is always visible and easy to stop', (
+    tester,
+  ) async {
+    final call = _FakeCall(CallPhase.connected);
+    await openCall(tester, call);
+    expect(find.text('Share screen'), findsNothing);
+
+    call.canShareScreen = true;
+    call.move(CallPhase.connected);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('shareScreenButton')));
+    await tester.pump();
+    expect(find.textContaining('You are sharing your screen'), findsOneWidget);
+
+    expect(find.text('Stop sharing'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('shareScreenButton')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('sharingText')), findsNothing);
+
+    call.peerSharingScreen = true;
+    call.move(CallPhase.connected);
+    await tester.pump();
+    expect(
+      find.textContaining('Aisha is sharing their screen'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('endCallButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('closeCallButton')));
+    await tester.pumpAndSettle();
   });
 }

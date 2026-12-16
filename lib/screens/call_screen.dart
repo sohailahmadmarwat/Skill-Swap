@@ -144,6 +144,21 @@ class _CallScreenState extends State<CallScreen> {
     return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
+  Future<void> _toggleScreenShare() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final problem = await _call.toggleScreenShare();
+    if (problem != null) {
+      messenger.showSnackBar(SnackBar(content: Text(problem)));
+    }
+  }
+
+  String? get _sharingText => _call.sharingScreen
+      ? 'You are sharing your screen. ${widget.peerName} can see everything '
+            'on it.'
+      : _call.peerSharingScreen && _call.phase == CallPhase.connected
+      ? '${widget.peerName} is sharing their screen. Zoom in to read small text.'
+      : null;
+
   Future<void> _confirmLeave() async {
     if (_call.phase == CallPhase.incoming) {
       await _call.decline();
@@ -246,6 +261,16 @@ class _CallScreenState extends State<CallScreen> {
           active: _call.speakerOn,
           onPressed: _call.toggleSpeaker,
         ),
+      if (_call.canShareScreen)
+        _control(
+          key: const ValueKey('shareScreenButton'),
+          label: _call.sharingScreen ? 'Stop sharing' : 'Share screen',
+          icon: _call.sharingScreen
+              ? Icons.stop_screen_share_rounded
+              : Icons.screen_share_rounded,
+          active: _call.sharingScreen,
+          onPressed: _toggleScreenShare,
+        ),
       _control(
         key: const ValueKey('endCallButton'),
         label: 'End call',
@@ -260,6 +285,7 @@ class _CallScreenState extends State<CallScreen> {
   Widget build(BuildContext context) {
     final remote = _call.buildRemoteVideo();
     final local = _call.buildLocalVideo();
+    final sharingText = _sharingText;
     return PopScope(
       canPop: _call.phase == CallPhase.ended,
       onPopInvokedWithResult: (didPop, _) {
@@ -270,7 +296,10 @@ class _CallScreenState extends State<CallScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            ?remote,
+            if (remote != null)
+              _call.peerSharingScreen
+                  ? InteractiveViewer(maxScale: 5, child: remote)
+                  : remote,
             SafeArea(
               child: Column(
                 children: [
@@ -321,6 +350,19 @@ class _CallScreenState extends State<CallScreen> {
                             ),
                           ),
                         ),
+                        if (sharingText != null)
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              sharingText,
+                              key: const ValueKey('sharingText'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppColors.accentCyan,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

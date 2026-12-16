@@ -79,7 +79,7 @@ Future<OutgoingMedia?> pickChatMedia(BuildContext context) async {
               _Source.document,
               Icons.description_outlined,
               'Document',
-              'Word, PDF, PowerPoint, Excel or text, up to 20 MB',
+              'Word, PDF, PowerPoint, Excel or text, up to 10 MB',
             ),
             ListTile(
               leading: const Icon(Icons.close_rounded),

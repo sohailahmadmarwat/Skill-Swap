@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 
 import '../models/student.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/device_bridge.dart';
 import '../services/firebase_auth_service.dart';
 import '../services/push_notifications.dart';
+import '../services/session_reminders.dart';
 import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../utils/friendly_errors.dart';
@@ -32,6 +34,7 @@ class _AccountScreenState extends State<AccountScreen> {
   final UserPreferences _prefs = UserPreferences.instance;
   final Map<String, Future<Student?>> _profiles = {};
   final PushNotifications _push = PushNotifications.instance;
+  final SessionReminders _reminders = SessionReminders.instance;
   bool _deleting = false;
 
   @override
@@ -39,6 +42,7 @@ class _AccountScreenState extends State<AccountScreen> {
     super.initState();
     _prefs.addListener(_onPreferencesChanged);
     _push.addListener(_onPreferencesChanged);
+    _reminders.addListener(_onPreferencesChanged);
     unawaited(_prefs.ensureLoaded());
   }
 
@@ -46,6 +50,7 @@ class _AccountScreenState extends State<AccountScreen> {
   void dispose() {
     _prefs.removeListener(_onPreferencesChanged);
     _push.removeListener(_onPreferencesChanged);
+    _reminders.removeListener(_onPreferencesChanged);
     super.dispose();
   }
 
@@ -177,6 +182,19 @@ class _AccountScreenState extends State<AccountScreen> {
                       onChanged: _push.supported
                           ? (on) => setNotifications(context, enabled: on)
                           : null,
+                    ),
+                    SwitchListTile(
+                      key: const ValueKey('remindersSwitch'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      title: const Text('Session reminders'),
+                      subtitle: Text(
+                        DeviceBridge.isAndroid
+                            ? '1 day and 15 minutes before each session'
+                            : '1 day and 15 minutes before each session, while '
+                                  'SkillSwap is open',
+                      ),
+                      value: _reminders.enabled,
+                      onChanged: _reminders.setEnabled,
                     ),
                     _heading('Legal'),
                     _legalRow(
