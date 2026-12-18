@@ -335,8 +335,8 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Send Request'));
-      await tester.tap(find.text('Send Request'));
+      await tester.ensureVisible(find.text('Connect'));
+      await tester.tap(find.text('Connect'));
       await tester.pumpAndSettle();
 
       expect(find.text('Selected Student'), findsOneWidget);

@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'app_activity.dart';
 import 'call_service.dart';
 import 'cloud_firestore_services.dart';
 import 'device_bridge.dart';
+import 'incoming_calls.dart';
 
 enum CallPhase { incoming, preparing, ringing, connecting, connected, ended }
 
@@ -61,6 +64,58 @@ Map<String, dynamic> get _rtcConfiguration => {
   ],
 };
 
+/// Video normally starts small and blurred and takes many seconds to improve.
+/// This starts it at 1 Mbps. A slower connection is still noticed within about
+/// a second and the picture adapts to it.
+String startSharp(String sdp) {
+  const start = 'x-google-start-bitrate=1000';
+  final lines = sdp.split('\r\n');
+  final codecs = {
+    for (final line in lines)
+      if (RegExp(r'^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)/').firstMatch(line)
+          case final match?)
+        match.group(1)!,
+  };
+  final result = <String>[];
+  for (final line in lines) {
+    final format = RegExp(r'^a=fmtp:(\d+) ').firstMatch(line)?.group(1);
+    result.add(codecs.remove(format) ? '$line;$start' : line);
+  }
+  // Codecs without a line of their own, such as VP8, get one.
+  return [
+    for (final line in result) ...[
+      line,
+      if (RegExp(r'^a=rtpmap:(\d+) ').firstMatch(line)?.group(1)
+          case final codec? when codecs.contains(codec))
+        'a=fmtp:$codec $start',
+    ],
+  ].join('\r\n');
+}
+
+/// How a shared screen is sent. Slower connections get fewer pictures rather
+/// than blurred ones.
+enum ScreenQuality {
+  full(1080, 15, 5000000),
+  medium(720, 12, 2500000),
+  slow(720, 5, 1200000);
+
+  const ScreenQuality(this.shortSide, this.framesPerSecond, this.maxBitrate);
+
+  final int shortSide;
+  final int framesPerSecond;
+  final int maxBitrate;
+
+  double scaleFor(double screenShortSide) =>
+      math.max(1, screenShortSide / shortSide);
+
+  /// Going back up needs some room, so it does not switch back and forth.
+  static ScreenQuality forSpeed(num bitsPerSecond, ScreenQuality now) {
+    if (bitsPerSecond >= (now == full ? 1500000 : 2000000)) return full;
+    if (bitsPerSecond >= (now == slow ? 900000 : 600000)) return medium;
+    return slow;
+  }
+}
+
 class WebRtcCallController extends CallController {
   WebRtcCallController.outgoing({
     required this.requestId,
@@ -83,9 +138,13 @@ class WebRtcCallController extends CallController {
       _calls = callService ?? CallService(),
       _firestore = null {
     _watchStatus(call.id);
+    IncomingCalls.instance.addListener(_onPhoneAnswer);
+    // Answered on the phone's call screen before this one opened.
+    scheduleMicrotask(_onPhoneAnswer);
     _ringTimer = Timer(
-      Call.ringTime,
-      () => _finish('You missed this call.', status: null),
+      // Slightly later than the caller, who normally reports it.
+      Call.ringTime + const Duration(seconds: 3),
+      () => _finish('You missed this call.', status: CallStatus.missed),
     );
   }
 
@@ -106,6 +165,7 @@ class WebRtcCallController extends CallController {
   bool _cameraOff = false;
   late bool _speakerOn = video;
   bool _started = false;
+  bool _ringingStopped = false;
   bool _disposed = false;
 
   RTCPeerConnection? _peer;
@@ -119,6 +179,8 @@ class WebRtcCallController extends CallController {
   RTCDataChannel? _screenChannel;
   bool _peerSharingScreen = false;
   bool _screenBusy = false;
+  Timer? _screenTimer;
+  ScreenQuality? _screenQuality;
   StreamSubscription<Call?>? _statusSubscription;
   StreamSubscription<CallCandidate>? _candidateSubscription;
   final List<RTCIceCandidate> _unsent = [];
@@ -165,6 +227,21 @@ class WebRtcCallController extends CallController {
 
   bool get _over => _disposed || _phase == CallPhase.ended;
 
+  /// Accept or Decline on the phone's own call screen.
+  void _onPhoneAnswer() {
+    if (_phase != CallPhase.incoming) return;
+    if (IncomingCalls.instance.isAccepted(_callId)) unawaited(start());
+    if (IncomingCalls.instance.isDeclined(_callId)) unawaited(decline());
+  }
+
+  /// Once, as soon as the call is answered, declined or given up.
+  void _stopRinging() {
+    if (_incoming == null || _ringingStopped) return;
+    _ringingStopped = true;
+    IncomingCalls.instance.removeListener(_onPhoneAnswer);
+    unawaited(_ignoreErrors(IncomingCalls.instance.stop(_incoming.id)));
+  }
+
   void _setPhase(CallPhase value) {
     if (_over) return;
     _phase = value;
@@ -193,6 +270,7 @@ class WebRtcCallController extends CallController {
       // a phone camera on a wide screen, where filling it shows half a face.
       builder: (context, orientation) => RTCVideoView(
         renderer,
+        filterQuality: FilterQuality.medium,
         objectFit: _peerSharingScreen || orientation == Orientation.landscape
             ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
             : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
@@ -205,11 +283,19 @@ class WebRtcCallController extends CallController {
     if (_started || _over) return;
     _started = true;
     _ringTimer?.cancel();
+    _stopRinging();
     _setPhase(CallPhase.preparing);
     try {
       _localStream = await navigator.mediaDevices.getUserMedia({
         'audio': true,
-        'video': video ? {'facingMode': 'user'} : false,
+        'video': video
+            ? {
+                'facingMode': 'user',
+                'width': {'ideal': 1280},
+                'height': {'ideal': 720},
+                'frameRate': {'ideal': 30},
+              }
+            : false,
       });
     } catch (error) {
       debugPrint('No microphone or camera: $error');
@@ -233,8 +319,10 @@ class WebRtcCallController extends CallController {
       } else {
         await _answer(_incoming);
       }
+      if (_over) await _release();
     } catch (error) {
       debugPrint('Call set-up failed: $error');
+      if (_over) return _release();
       await _finish(
         'The call could not be started. Check your connection and try again.',
       );
@@ -271,6 +359,7 @@ class WebRtcCallController extends CallController {
             _setPhase(CallPhase.connected);
             unawaited(_ignoreErrors(WakelockPlus.enable()));
             _applySpeaker();
+            if (!sharingScreen) unawaited(_ignoreErrors(_sendCamera()));
           case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
             // Often recovers by itself, for example when changing network.
             _setPhase(CallPhase.connecting);
@@ -284,9 +373,9 @@ class WebRtcCallController extends CallController {
       final sender = await peer.addTrack(track, _localStream!);
       if (track.kind == 'video') _videoSender = sender;
     }
-    if (!video) return;
-    // Tells the other side to show the whole picture. Both sides open the same
-    // channel, so an older app version simply ignores it.
+    // Tells the other side about a shared screen and about hanging up, without
+    // waiting for the server. Both sides open the same channel, so an older app
+    // version simply ignores it.
     final channel = await peer.createDataChannel(
       'screen',
       RTCDataChannelInit()
@@ -297,6 +386,11 @@ class WebRtcCallController extends CallController {
     channel
       ..onMessage = (message) {
         if (_over || message.isBinary) return;
+        if (message.text == 'bye') {
+          // Both save the result; the first one counts.
+          unawaited(hangUp());
+          return;
+        }
         _peerSharingScreen = message.text == 'on';
         notifyListeners();
       }
@@ -345,7 +439,14 @@ class WebRtcCallController extends CallController {
       await DeviceBridge.startScreenShare();
     }
     final stream = await navigator.mediaDevices.getDisplayMedia({
-      'video': true,
+      // Android ignores the size and always captures the whole screen.
+      'video': kIsWeb
+          ? {
+              'width': {'ideal': 1920},
+              'height': {'ideal': 1080},
+              'frameRate': {'ideal': 15, 'max': 30},
+            }
+          : true,
       'audio': false,
     });
     _screenStream = stream;
@@ -357,19 +458,95 @@ class WebRtcCallController extends CallController {
       if (identical(_screenStream, stream)) unawaited(toggleScreenShare());
     };
     await sender.replaceTrack(track);
+    await _ignoreErrors(_sendScreen(ScreenQuality.full));
+    _screenTimer?.cancel();
+    _screenTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => unawaited(_ignoreErrors(_adaptScreen())),
+    );
     _announceScreen();
     notifyListeners();
+  }
+
+  Future<void> _sendCamera() async => _tune(
+    maxBitrate: 2500000,
+    maxFramerate: 30,
+    scaleDownBy: 1,
+    prefer: RTCDegradationPreference.BALANCED,
+  );
+
+  /// Text must stay readable when the shared screen changes. The normal video
+  /// settings keep the movement smooth and blur the picture instead, so this
+  /// sends fewer pictures with more data in each.
+  Future<void> _sendScreen(ScreenQuality quality) async {
+    if (_screenStream == null || quality == _screenQuality) return;
+    _screenQuality = quality;
+    await _tune(
+      maxBitrate: quality.maxBitrate,
+      maxFramerate: quality.framesPerSecond,
+      scaleDownBy: quality.scaleFor(_screenShortSide()),
+      prefer: RTCDegradationPreference.MAINTAIN_RESOLUTION,
+    );
+  }
+
+  double _screenShortSide() {
+    if (kIsWeb) {
+      final settings = _screenStream!.getVideoTracks().first.getSettings();
+      final width = settings['width'], height = settings['height'];
+      return width is num && height is num
+          ? math.min(width, height).toDouble()
+          : 1080;
+    }
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    return views.isEmpty ? 1080 : views.first.physicalSize.shortestSide;
+  }
+
+  Future<void> _adaptScreen() async {
+    final peer = _peer;
+    if (peer == null || !sharingScreen) return;
+    for (final report in await peer.getStats()) {
+      final speed = report.values['availableOutgoingBitrate'];
+      if (report.type != 'candidate-pair' || speed is! num || speed <= 0) {
+        continue;
+      }
+      await _sendScreen(
+        ScreenQuality.forSpeed(speed, _screenQuality ?? ScreenQuality.full),
+      );
+      return;
+    }
+  }
+
+  Future<void> _tune({
+    required int maxBitrate,
+    required int maxFramerate,
+    required double scaleDownBy,
+    required RTCDegradationPreference prefer,
+  }) async {
+    final sender = _videoSender;
+    if (sender == null) return;
+    final parameters = sender.parameters;
+    final encodings = parameters.encodings;
+    if (encodings == null || encodings.isEmpty) return;
+    encodings.first
+      ..maxBitrate = maxBitrate
+      ..maxFramerate = maxFramerate
+      ..scaleResolutionDownBy = scaleDownBy;
+    parameters.degradationPreference = prefer;
+    await sender.setParameters(parameters);
   }
 
   Future<void> _stopScreen() async {
     final stream = _screenStream;
     _screenStream = null;
+    _screenTimer?.cancel();
+    _screenQuality = null;
     if (!_over) {
       final camera = _localStream?.getVideoTracks();
       if (stream != null && camera != null && camera.isNotEmpty) {
         await _ignoreErrors(
           _videoSender?.replaceTrack(camera.first) ?? Future<void>.value(),
         );
+        await _ignoreErrors(_sendCamera());
       }
       _announceScreen();
       notifyListeners();
@@ -384,7 +561,9 @@ class WebRtcCallController extends CallController {
   }
 
   Future<void> _placeCall() async {
-    await _firestore!.ensureConversationForAcceptedRequest(requestId);
+    if (AppActivity.instance.conversation(requestId) == null) {
+      await _firestore!.ensureConversationForAcceptedRequest(requestId);
+    }
     final offer = await _peer!.createOffer();
     await _peer!.setLocalDescription(offer);
     if (_over) return;
@@ -397,7 +576,7 @@ class WebRtcCallController extends CallController {
     _callId = callId;
     if (_over) {
       // Cancelled while the call was being created.
-      await _ignoreErrors(_calls.finishCall(callId, CallStatus.ended));
+      await _ignoreErrors(_calls.finishCall(callId, CallStatus.missed));
       return;
     }
     _setPhase(CallPhase.ringing);
@@ -417,7 +596,7 @@ class WebRtcCallController extends CallController {
 
   Future<void> _answer(Call call) async {
     await _peer!.setRemoteDescription(
-      RTCSessionDescription(call.offer, 'offer'),
+      RTCSessionDescription(startSharp(call.offer), 'offer'),
     );
     final answer = await _peer!.createAnswer();
     await _peer!.setLocalDescription(answer);
@@ -454,7 +633,7 @@ class WebRtcCallController extends CallController {
     _startConnectTimer();
     try {
       await _peer!.setRemoteDescription(
-        RTCSessionDescription(call.answer, 'answer'),
+        RTCSessionDescription(startSharp(call.answer), 'answer'),
       );
       await _acceptCandidates(call.id);
     } catch (error) {
@@ -521,44 +700,85 @@ class WebRtcCallController extends CallController {
     if (_over) return;
     _endMessage = message;
     _phase = CallPhase.ended;
+    _stopRinging();
     notifyListeners();
+    final since = _connectedAt;
+    final length = since == null
+        ? Duration.zero
+        : DateTime.now().difference(since);
+    // Sound stops now. Saving the result can take seconds on a slow network.
+    final released = _release();
     final callId = _callId;
     if (callId != null) {
       if (status != null) {
-        await _ignoreErrors(_calls.finishCall(callId, status));
+        // A call that was never answered is a missed call for the other side,
+        // also when the caller gave up before the time was over.
+        final unanswered =
+            _incoming == null && !_remoteReady && status == CallStatus.ended;
+        await _ignoreErrors(
+          _calls.finishCall(
+            callId,
+            unanswered ? CallStatus.missed : status,
+            length: length,
+          ),
+        );
       }
       if (_started) await _ignoreErrors(_calls.deleteMyCandidates(callId));
     }
-    await _release();
+    await released;
   }
 
   Future<void> _release() async {
     _ringTimer?.cancel();
     _connectTimer?.cancel();
-    await _statusSubscription?.cancel();
-    await _candidateSubscription?.cancel();
-    for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
-      await _ignoreErrors(track.stop());
-    }
-    if (video) await _stopScreen();
+    final local = _localStream;
     final peer = _peer;
-    final stream = _localStream;
+    final channel = _screenChannel;
+    final renderers = [_localRenderer, _remoteRenderer];
+    final remote = _remoteRenderer?.srcObject;
     _videoSender = null;
     _screenChannel = null;
-    final renderers = [_localRenderer, _remoteRenderer];
     _peer = null;
     _localStream = null;
     _localRenderer = null;
     _remoteRenderer = null;
+    final tracks = [...?local?.getTracks(), ...?remote?.getTracks()];
+    // Silence both directions before anything that has to wait.
+    for (final track in tracks) {
+      track.enabled = false;
+    }
+    await Future.wait([
+      for (final track in tracks) _ignoreErrors(track.stop()),
+      if (peer != null) _ignoreErrors(_sayGoodbye(peer, channel)),
+    ]);
+    await _ignoreErrors(_statusSubscription?.cancel() ?? Future<void>.value());
+    await _ignoreErrors(
+      _candidateSubscription?.cancel() ?? Future<void>.value(),
+    );
+    if (video) await _stopScreen();
     if (!_disposed) notifyListeners();
-    if (peer != null) await _ignoreErrors(peer.close());
-    if (stream != null) await _ignoreErrors(stream.dispose());
+    if (local != null) await _ignoreErrors(local.dispose());
     for (final renderer in renderers) {
       if (renderer == null) continue;
       renderer.srcObject = null;
       await _ignoreErrors(renderer.dispose());
     }
     await _ignoreErrors(WakelockPlus.disable());
+    if (_incoming != null) {
+      await _ignoreErrors(IncomingCalls.instance.finished());
+    }
+  }
+
+  static Future<void> _sayGoodbye(
+    RTCPeerConnection peer,
+    RTCDataChannel? channel,
+  ) async {
+    if (channel?.state == RTCDataChannelState.RTCDataChannelOpen) {
+      await _ignoreErrors(channel!.send(RTCDataChannelMessage('bye')));
+      // Closing at once would drop the message.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    await peer.close();
   }
 
   static Future<void> _ignoreErrors(Future<void> future) async {

@@ -181,11 +181,8 @@ void main() {
   ) async {
     await loadProfiles(tester, [signedInStudent, mutualMatch]);
 
-    final chatButton = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('matchingChatDisabled-mutual-uid')),
-    );
-    expect(chatButton.onPressed, isNull);
-    expect(find.text('Chat after request acceptance'), findsOneWidget);
+    expect(find.text('Connect'), findsOneWidget);
+    expect(find.text('Message'), findsNothing);
   });
 
   testWidgets('matching offers a clear Send Swap Request action', (

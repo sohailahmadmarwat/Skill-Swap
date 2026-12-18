@@ -156,10 +156,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       if (accept) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            backgroundColor: AppColors.cardBg,
+            backgroundColor: AppColors.surface,
             content: Text(
               'Swap request accepted.',
-              style: TextStyle(color: AppColors.accentCyan),
+              style: TextStyle(color: AppColors.accent),
             ),
           ),
         );
@@ -169,10 +169,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.cardBg,
+          backgroundColor: AppColors.surface,
           content: Text(
             _actionError(error),
-            style: const TextStyle(color: AppColors.accentPink),
+            style: const TextStyle(color: AppColors.error),
           ),
         ),
       );
@@ -189,20 +189,20 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
     if (_processingRequestIds.contains(request.id)) return;
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Withdraw this request?',
+      title: 'Cancel this request?',
       message:
           'It will disappear from the other student\'s list. You can send a '
           'new request later.',
-      confirmLabel: 'Withdraw',
+      confirmLabel: 'Cancel request',
       cancelLabel: 'Keep request',
     );
     if (!confirmed || !mounted) return;
     setState(() => _processingRequestIds.add(request.id));
-    String message = 'Request withdrawn.';
+    String message = 'Request cancelled.';
     try {
       await _service.withdrawSwapRequest(request.id);
     } catch (error) {
-      message = friendlyError(error, action: 'withdraw the request');
+      message = friendlyError(error, action: 'cancel the request');
     }
     if (!mounted) return;
     setState(() => _processingRequestIds.remove(request.id));
@@ -227,10 +227,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: AppColors.cardBg,
+            backgroundColor: AppColors.surface,
             content: Text(
               _chatError(error),
-              style: const TextStyle(color: AppColors.accentPink),
+              style: const TextStyle(color: AppColors.error),
             ),
           ),
         );
@@ -268,10 +268,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: AppColors.cardBg,
+            backgroundColor: AppColors.surface,
             content: Text(
               _actionError(error),
-              style: const TextStyle(color: AppColors.accentPink),
+              style: const TextStyle(color: AppColors.error),
             ),
           ),
         );
@@ -291,27 +291,25 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: Colors.transparent,
           elevation: 0,
           leading: IconButton(
             tooltip: 'Back',
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
             onPressed: () => Navigator.pop(context),
           ),
           title: const Text(
             'My Requests',
             style: TextStyle(
-              color: Colors.white,
+              color: AppColors.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.bold,
             ),
           ),
           bottom: const TabBar(
-            indicatorColor: AppColors.accentCyan,
-            labelColor: AppColors.accentCyan,
-            unselectedLabelColor: AppColors.textMuted,
+            indicatorColor: AppColors.accent,
+            labelColor: AppColors.accent,
+            unselectedLabelColor: AppColors.textSecondary,
             tabs: [
               Tab(text: 'Incoming', icon: Icon(Icons.move_to_inbox_outlined)),
               Tab(text: 'Outgoing', icon: Icon(Icons.outbox_outlined)),
@@ -450,7 +448,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppColors.textMuted, size: 40),
+            Icon(icon, color: AppColors.textSecondary, size: 40),
             const SizedBox(height: 12),
             Text(
               message,
@@ -507,7 +505,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
           return const Center(
-            child: CircularProgressIndicator(color: AppColors.accentCyan),
+            child: CircularProgressIndicator(color: AppColors.accent),
           );
         }
 
@@ -515,9 +513,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         if (requests.isEmpty) {
           return _stateMessage(
             icon: Icons.swap_horiz,
-            message: widget.incoming
-                ? 'You have no incoming requests yet.'
-                : 'You have not sent any requests yet.',
+            message: 'No requests yet',
             actionLabel: 'Find Skill Matches',
             onAction: () => Navigator.pushNamed(context, '/match'),
           );
@@ -613,7 +609,10 @@ class _SwapRequestCard extends StatelessWidget {
         if (snapshot.hasError) {
           return Row(
             children: [
-              const Icon(Icons.person_off_outlined, color: AppColors.textMuted),
+              const Icon(
+                Icons.person_off_outlined,
+                color: AppColors.textSecondary,
+              ),
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
@@ -634,7 +633,7 @@ class _SwapRequestCard extends StatelessWidget {
                 child: Center(
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.accentCyan,
+                    color: AppColors.accent,
                   ),
                 ),
               ),
@@ -651,7 +650,7 @@ class _SwapRequestCard extends StatelessWidget {
         if (student == null) {
           return const Row(
             children: [
-              Icon(Icons.person_off_outlined, color: AppColors.textMuted),
+              Icon(Icons.person_off_outlined, color: AppColors.textSecondary),
               SizedBox(width: 10),
               Text(
                 'Student profile unavailable.',
@@ -663,12 +662,7 @@ class _SwapRequestCard extends StatelessWidget {
 
         return Row(
           children: [
-            UserAvatar(
-              name: student.name,
-              image: student.image,
-              radius: 24,
-              showGlow: true,
-            ),
+            UserAvatar(name: student.name, image: student.image, radius: 24),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -677,7 +671,7 @@ class _SwapRequestCard extends StatelessWidget {
                   Text(
                     student.name,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
@@ -706,7 +700,7 @@ class _SwapRequestCard extends StatelessWidget {
     return Container(
       key: ValueKey('swapRequestCard-${request.id}'),
       padding: const EdgeInsets.all(16),
-      decoration: AppColors.glassBoxDecoration(radius: 18),
+      decoration: AppColors.card(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -723,13 +717,11 @@ class _SwapRequestCard extends StatelessWidget {
           _skillLine(
             incoming ? 'They teach' : 'You teach',
             request.offeredSkill,
-            AppColors.accentCyan,
           ),
           const SizedBox(height: 8),
           _skillLine(
             incoming ? 'You teach' : 'They teach',
             request.requestedSkill,
-            AppColors.accentPink,
           ),
           if (request.message != null &&
               request.message!.trim().isNotEmpty) ...[
@@ -747,14 +739,14 @@ class _SwapRequestCard extends StatelessWidget {
             children: [
               const Icon(
                 Icons.calendar_today_outlined,
-                color: AppColors.textMuted,
+                color: AppColors.textSecondary,
                 size: 14,
               ),
               const SizedBox(width: 6),
               Text(
                 'Sent ${_dateLabel(request.createdAt)}',
                 style: const TextStyle(
-                  color: AppColors.textMuted,
+                  color: AppColors.textSecondary,
                   fontSize: 11,
                 ),
               ),
@@ -783,8 +775,8 @@ class _SwapRequestCard extends StatelessWidget {
               child: TextButton.icon(
                 key: ValueKey('withdrawRequest-${request.id}'),
                 onPressed: isProcessing ? null : onWithdraw,
-                icon: const Icon(Icons.undo_rounded, size: 18),
-                label: Text(isProcessing ? 'Withdrawing...' : 'Withdraw'),
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: Text(isProcessing ? 'Cancelling...' : 'Cancel request'),
               ),
             ),
           ],
@@ -793,7 +785,7 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
-  Widget _skillLine(String label, String skill, Color color) => Row(
+  Widget _skillLine(String label, String skill) => Row(
     children: [
       SizedBox(
         width: 84,
@@ -805,8 +797,8 @@ class _SwapRequestCard extends StatelessWidget {
       Expanded(
         child: Text(
           skill,
-          style: TextStyle(
-            color: color,
+          style: const TextStyle(
+            color: AppColors.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -825,7 +817,7 @@ class _SwapRequestCard extends StatelessWidget {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: AppColors.accentCyan,
+              color: AppColors.accent,
             ),
           ),
           SizedBox(width: 8),
@@ -839,18 +831,14 @@ class _SwapRequestCard extends StatelessWidget {
     if (hasResponded) {
       return const Text(
         'Response saved',
-        style: TextStyle(color: AppColors.accentCyan, fontSize: 12),
+        style: TextStyle(color: AppColors.accent, fontSize: 12),
       );
     }
     if (isDeclinePending) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.cancel_outlined,
-            color: AppColors.accentPink,
-            size: 16,
-          ),
+          const Icon(Icons.cancel_outlined, color: AppColors.error, size: 16),
           const SizedBox(width: 6),
           const Text(
             'Declining...',
@@ -873,7 +861,7 @@ class _SwapRequestCard extends StatelessWidget {
         TextButton(
           key: ValueKey('rejectRequest-${request.id}'),
           onPressed: onReject,
-          style: TextButton.styleFrom(foregroundColor: AppColors.accentPink),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
           child: const Text('Decline'),
         ),
         ElevatedButton(
@@ -881,7 +869,7 @@ class _SwapRequestCard extends StatelessWidget {
           onPressed: onAccept,
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.textPrimary,
             padding: const EdgeInsets.symmetric(horizontal: 14),
           ),
           child: const Text('Accept'),
@@ -902,7 +890,7 @@ class _SwapRequestCard extends StatelessWidget {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.accentCyan,
+                  color: AppColors.accent,
                 ),
               )
             : const Icon(Icons.event_available_outlined, size: 16),
@@ -913,7 +901,7 @@ class _SwapRequestCard extends StatelessWidget {
         onPressed: isOpeningChat ? null : onOpenChat,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
+          foregroundColor: AppColors.textPrimary,
         ),
         icon: isOpeningChat
             ? const SizedBox(
@@ -921,7 +909,7 @@ class _SwapRequestCard extends StatelessWidget {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                 ),
               )
             : const Icon(Icons.chat_bubble_outline, size: 16),

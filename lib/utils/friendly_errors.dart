@@ -34,8 +34,11 @@ String friendlyError(Object error, {String action = 'finish that'}) {
   if (error is StateError) {
     final message = error.message.trim();
     if (message.contains('pending swap request already exists')) {
-      return 'You already sent this student a request for these skills. '
-          'Open My Requests → Outgoing to see its status.';
+      return 'There is already a request waiting between you two. '
+          'Open My Requests to see it.';
+    }
+    if (message.contains('already connected')) {
+      return 'You are already connected. Open Messages to chat.';
     }
     if (message.contains('Only pending')) {
       return 'This was already answered by someone. Pull down or go back to '

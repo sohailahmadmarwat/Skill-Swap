@@ -377,10 +377,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: AppColors.cardBg,
+          backgroundColor: AppColors.surface,
           content: Text(
             'Profile updated successfully!',
-            style: TextStyle(color: AppColors.accentCyan),
+            style: TextStyle(color: AppColors.accent),
           ),
         ),
       );
@@ -412,11 +412,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       labelText: label,
       labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
       filled: true,
-      fillColor: const Color(0x80161536),
+      fillColor: AppColors.surface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.cardBorder, width: 1.2),
+        borderSide: const BorderSide(color: AppColors.border, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
@@ -428,20 +428,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
           'Edit Profile',
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
@@ -476,12 +474,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               vertical: 7,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xCC131230),
+                              color: AppColors.surface,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color: AppColors.accentCyan.withValues(
-                                  alpha: 0.7,
-                                ),
+                                color: AppColors.accent.withValues(alpha: 0.7),
                               ),
                             ),
                             child: Row(
@@ -493,13 +489,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     height: 14,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: AppColors.accentCyan,
+                                      color: AppColors.accent,
                                     ),
                                   )
                                 else
                                   const Icon(
                                     Icons.photo_camera_outlined,
-                                    color: AppColors.accentCyan,
+                                    color: AppColors.primary,
                                     size: 14,
                                   ),
                                 const SizedBox(width: 6),
@@ -508,7 +504,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       ? 'Uploading...'
                                       : 'Change Cover',
                                   style: const TextStyle(
-                                    color: Colors.white,
+                                    color: AppColors.textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -531,7 +527,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         name: _currentName,
                         image: _photoPath,
                         radius: 44,
-                        showGlow: true,
                       ),
                       const SizedBox(height: 10),
                       // "Change Photo" pill button
@@ -545,7 +540,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
-                              gradient: AppColors.primaryGradient,
+                              color: AppColors.primary,
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Row(
@@ -557,13 +552,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     height: 14,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: Colors.white,
+                                      color: AppColors.textPrimary,
                                     ),
                                   )
                                 else
                                   const Icon(
                                     Icons.camera_alt_outlined,
-                                    color: Colors.white,
+                                    color: AppColors.textPrimary,
                                     size: 14,
                                   ),
                                 const SizedBox(width: 6),
@@ -572,7 +567,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       ? 'Uploading...'
                                       : 'Change Photo',
                                   style: const TextStyle(
-                                    color: Colors.white,
+                                    color: AppColors.textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -590,7 +585,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 // Full Name TextField
                 TextField(
                   controller: _nameController,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: AppColors.textPrimary),
                   decoration: _inputDecoration('Full Name'),
                 ),
                 const SizedBox(height: 16),
@@ -598,7 +593,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 // Department / Year TextField
                 TextField(
                   controller: _deptController,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: AppColors.textPrimary),
                   decoration: _inputDecoration('Department / Year'),
                 ),
                 const SizedBox(height: 16),
@@ -607,7 +602,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 TextField(
                   controller: _bioController,
                   maxLines: 3,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: AppColors.textPrimary),
                   decoration: _inputDecoration('Bio'),
                 ),
                 const SizedBox(height: 20),
@@ -634,30 +629,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   onAdd: () => _addSkill(_learnSkills, _learnSkillController),
                   onPickSuggestion: (skill) =>
                       _addSkillValue(_learnSkills, skill),
-                  accent: AppColors.accentPink,
+                  accent: AppColors.accent,
                 ),
                 const SizedBox(height: 28),
 
-                // Save Changes Gradient CTA Button
+                // Save Changes
                 Container(
                   width: double.infinity,
                   height: 54,
                   decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
+                    color: AppColors.primary,
                     borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: ElevatedButton(
                     key: const ValueKey('editProfileSaveButton'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.transparent,
-                      shadowColor: Colors.transparent,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -672,7 +658,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             height: 22,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           )
                         : const Text(
@@ -680,7 +666,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                   ),
@@ -715,7 +701,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       key: key,
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: AppColors.glassBoxDecoration(radius: 16),
+      decoration: AppColors.card(radius: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -725,7 +711,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
                 ),
@@ -753,7 +739,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               padding: EdgeInsets.only(bottom: 10),
               child: Text(
                 'Tap any suggestion below or type your own skill.',
-                style: TextStyle(color: AppColors.accentCyan, fontSize: 12.5),
+                style: TextStyle(color: AppColors.accent, fontSize: 12.5),
               ),
             ),
           Wrap(
@@ -775,7 +761,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       child: Text(
                         skill,
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -791,7 +777,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       icon: const Icon(
                         Icons.close,
                         size: 16,
-                        color: Colors.white70,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],
@@ -816,12 +802,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               children: availableSuggestions
                   .map(
                     (skill) => ActionChip(
-                      backgroundColor: const Color(0xFF1A193D),
+                      backgroundColor: AppColors.surface,
                       side: BorderSide(color: accent.withValues(alpha: 0.45)),
                       label: Text(
                         '+ $skill',
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           fontSize: 12.5,
                         ),
                       ),
@@ -838,22 +824,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: TextField(
                   controller: controller,
                   textInputAction: TextInputAction.done,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                  ),
                   decoration: InputDecoration(
                     hintText: hint,
                     hintStyle: const TextStyle(
-                      color: AppColors.textMuted,
+                      color: AppColors.textSecondary,
                       fontSize: 13,
                     ),
                     filled: true,
-                    fillColor: const Color(0xFF131230),
+                    fillColor: AppColors.surface,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 12,
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: AppColors.cardBorder),
+                      borderSide: const BorderSide(color: AppColors.border),
                     ),
                   ),
                   onSubmitted: (_) => onAdd(),
@@ -863,7 +852,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppColors.textPrimary,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,

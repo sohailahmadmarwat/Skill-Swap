@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show debugPrint, listEquals, visibleForTesting;
 
 import '../models/chat_attachment.dart';
 import '../models/conversation.dart';
@@ -11,6 +12,7 @@ import '../models/session_rating.dart';
 import '../models/student.dart';
 import '../models/swap_request.dart';
 import '../utils/skill_names.dart';
+import 'push_sender.dart';
 
 class LegacyProfileMigrationPlan {
   LegacyProfileMigrationPlan(
@@ -141,6 +143,13 @@ class CloudFirestoreService {
         return List<SwapRequest>.unmodifiable(requests);
       });
 
+  DocumentReference<Map<String, dynamic>> _requestPair(
+    String first,
+    String second,
+  ) => _firestore
+      .collection('requestPairs')
+      .doc(([first, second]..sort()).join('_'));
+
   Stream<List<SwapRequest>> watchIncomingRequests() {
     final uid = _requireAuthenticatedUid();
     return _watchRequests(_swapRequests.where('receiverUid', isEqualTo: uid));
@@ -151,7 +160,8 @@ class CloudFirestoreService {
     return _watchRequests(_swapRequests.where('senderUid', isEqualTo: uid));
   }
 
-  /// The duplicate lookup is best-effort; concurrent clients can still race.
+  /// Security rules allow one open request between two students, whoever sent
+  /// it, through their shared pair record.
   Future<String> createSwapRequest({
     required String receiverUid,
     required String offeredSkill,
@@ -191,29 +201,35 @@ class CloudFirestoreService {
       );
     }
 
-    final outgoingRequests = await _swapRequests
-        .where('senderUid', isEqualTo: senderUid)
-        .get();
-    final duplicate = outgoingRequests.docs.any((document) {
-      final data = document.data();
-      return data['receiverUid'] == cleanReceiverUid &&
-          (cleanStoredSkillKey(data['offeredSkillKey']) ??
-                  cleanStoredSkillKey(data['offeredSkill'])) ==
-              offeredSkillKey &&
-          (cleanStoredSkillKey(data['requestedSkillKey']) ??
-                  cleanStoredSkillKey(data['requestedSkill'])) ==
-              requestedSkillKey &&
-          data['status'] == SwapRequestStatus.pending.name;
-    });
-    if (duplicate) {
-      throw StateError('A matching pending swap request already exists.');
+    // Requests from before pair records existed are only found by looking.
+    final bothDirections = await Future.wait([
+      for (final (from, to) in [
+        (senderUid, cleanReceiverUid),
+        (cleanReceiverUid, senderUid),
+      ])
+        _swapRequests
+            .where('senderUid', isEqualTo: from)
+            .where('receiverUid', isEqualTo: to)
+            .get(),
+    ]);
+    for (final earlier in bothDirections) {
+      for (final document in earlier.docs) {
+        _refuseIfOpen(document.data());
+      }
     }
 
     final senderProfile = _publicProfiles.doc(senderUid);
     final receiverProfile = _publicProfiles.doc(cleanReceiverUid);
     final requestDocument = _swapRequests.doc();
+    final pairDocument = _requestPair(senderUid, cleanReceiverUid);
 
     await _firestore.runTransaction<void>((transaction) async {
+      final pair = await transaction.get(pairDocument);
+      final openId = pair.data()?['requestId'];
+      if (openId is String) {
+        final open = await transaction.get(_swapRequests.doc(openId));
+        _refuseIfOpen(open.data());
+      }
       final senderSnapshot = await transaction.get(senderProfile);
       final receiverSnapshot = await transaction.get(receiverProfile);
       final senderData = senderSnapshot.data();
@@ -281,15 +297,33 @@ class CloudFirestoreService {
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      transaction.set(pairDocument, {
+        'requestId': requestDocument.id,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
+    PushSender.report('request', requestDocument.id);
     return requestDocument.id;
   }
 
-  Future<void> acceptSwapRequest(String requestId) =>
-      _updateSwapRequestStatus(requestId, SwapRequestStatus.accepted);
+  static void _refuseIfOpen(Map<String, dynamic>? request) {
+    switch (request?['status']) {
+      case 'pending':
+        throw StateError('A pending swap request already exists.');
+      case 'accepted':
+        throw StateError('You are already connected with this student.');
+    }
+  }
 
-  Future<void> rejectSwapRequest(String requestId) =>
-      _updateSwapRequestStatus(requestId, SwapRequestStatus.rejected);
+  Future<void> acceptSwapRequest(String requestId) async {
+    await _updateSwapRequestStatus(requestId, SwapRequestStatus.accepted);
+    PushSender.report('request_answered', requestId);
+  }
+
+  Future<void> rejectSwapRequest(String requestId) async {
+    await _updateSwapRequestStatus(requestId, SwapRequestStatus.rejected);
+    PushSender.report('request_answered', requestId);
+  }
 
   /// Removes a request the current user sent, while it is still unanswered.
   Future<void> withdrawSwapRequest(String requestId) async {
@@ -388,6 +422,7 @@ class CloudFirestoreService {
     }
     final batch = _firestore.batch()
       ..delete(_publicProfiles.doc(uid))
+      ..delete(_presence(uid))
       ..delete(_users.doc(uid));
     await batch.commit();
   }
@@ -630,6 +665,7 @@ class CloudFirestoreService {
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
+    PushSender.report('session', validatedOperationId);
     return validatedOperationId;
   }
 
@@ -773,6 +809,7 @@ class CloudFirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
+    PushSender.report('session', sessionId);
   }
 
   Future<void> declineScheduledSession(String sessionId) =>
@@ -840,6 +877,7 @@ class CloudFirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
+    PushSender.report('session', sessionId);
   }
 
   Future<Conversation> ensureConversationForAcceptedRequest(
@@ -850,6 +888,7 @@ class CloudFirestoreService {
     final requestDocument = _swapRequests.doc(conversationId);
     final conversationDocument = _conversations.doc(conversationId);
     List<String>? expectedParticipantUids;
+    DocumentReference<Map<String, dynamic>>? pairDocument;
 
     await _firestore.runTransaction<void>((transaction) async {
       final requestSnapshot = await transaction.get(requestDocument);
@@ -867,6 +906,7 @@ class CloudFirestoreService {
       }
       final participantUids = [swapRequest.senderUid, swapRequest.receiverUid];
       expectedParticipantUids = participantUids;
+      pairDocument = _requestPair(participantUids[0], participantUids[1]);
       if (!participantUids.contains(uid)) {
         throw StateError('Only swap request participants can start a chat.');
       }
@@ -898,6 +938,8 @@ class CloudFirestoreService {
       });
     });
 
+    await _claimPairForOldSwap(pairDocument!, conversationId);
+
     final snapshot = await conversationDocument.get();
     final data = snapshot.data();
     if (!snapshot.exists || data == null) {
@@ -910,6 +952,23 @@ class CloudFirestoreService {
       );
     }
     return conversation;
+  }
+
+  /// Swaps accepted before pair records existed get one when their chat opens.
+  Future<void> _claimPairForOldSwap(
+    DocumentReference<Map<String, dynamic>> pair,
+    String requestId,
+  ) async {
+    try {
+      if ((await pair.get()).exists) return;
+      await pair.set({
+        'requestId': requestId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      // Only last seen depends on it here, so the chat still opens.
+      debugPrint('Pair record not saved: $error');
+    }
   }
 
   Stream<List<Conversation>> watchConversations() {
@@ -931,26 +990,73 @@ class CloudFirestoreService {
         });
   }
 
+  static const messagePageSize = 30;
+
+  Query<Map<String, dynamic>> _newestMessages(String requestId) {
+    final id = _validatedDocumentId(requestId, 'requestId');
+    return _conversations
+        .doc(id)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .limit(messagePageSize);
+  }
+
+  /// Oldest first, as the chat shows them.
+  List<ConversationMessage> _messagesFrom(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) => List.unmodifiable([
+    for (final document in snapshot.docs.reversed)
+      ConversationMessage.fromFirestore(document.id, document.data()),
+  ]);
+
+  /// The newest messages, live. Earlier ones come from [getOlderMessages].
   Stream<List<ConversationMessage>> watchMessages(String requestId) {
     _requireAuthenticatedUid();
-    final conversationId = _validatedDocumentId(requestId, 'requestId');
+    return _newestMessages(requestId).snapshots().map(_messagesFrom);
+  }
+
+  Future<List<ConversationMessage>> getOlderMessages(
+    String requestId,
+    DateTime before,
+  ) async {
+    _requireAuthenticatedUid();
+    return _messagesFrom(
+      await _newestMessages(
+        requestId,
+      ).startAfter([Timestamp.fromDate(before)]).get(),
+    );
+  }
+
+  /// For chats whose conversation does not hold its last message yet.
+  Future<ConversationMessage?> getLastMessage(String requestId) async {
+    _requireAuthenticatedUid();
+    return _messagesFrom(
+      await _newestMessages(requestId).limit(1).get(),
+    ).firstOrNull;
+  }
+
+  Stream<Conversation?> watchConversation(String requestId) {
+    _requireAuthenticatedUid();
     return _conversations
-        .doc(conversationId)
-        .collection('messages')
-        .orderBy('createdAt')
+        .doc(_validatedDocumentId(requestId, 'requestId'))
         .snapshots()
-        .map(
-          (snapshot) => List<ConversationMessage>.unmodifiable(
-            snapshot.docs
-                .map(
-                  (document) => ConversationMessage.fromFirestore(
-                    document.id,
-                    document.data(),
-                  ),
-                )
-                .toList(),
-          ),
-        );
+        .map((snapshot) {
+          final data = snapshot.data();
+          return data == null
+              ? null
+              : Conversation.fromFirestore(snapshot.id, data);
+        });
+  }
+
+  /// Clears this student's unread count and turns the sender's ticks to read.
+  Future<void> markConversationRead(String requestId) async {
+    final uid = _requireAuthenticatedUid();
+    await _conversations
+        .doc(_validatedDocumentId(requestId, 'requestId'))
+        .update({
+          FieldPath(['unread', uid]): 0,
+          FieldPath(['readAt', uid]): FieldValue.serverTimestamp(),
+        });
   }
 
   String generateMessageId({required String requestId}) {
@@ -963,7 +1069,13 @@ class CloudFirestoreService {
     required String requestId,
     required String messageId,
     required String text,
-  }) => _writeMessage(requestId: requestId, messageId: messageId, text: text);
+    MessageReply? replyTo,
+  }) => _writeMessage(
+    requestId: requestId,
+    messageId: messageId,
+    text: text,
+    replyTo: replyTo,
+  );
 
   Future<String> sendAttachment({
     required String requestId,
@@ -976,11 +1088,18 @@ class CloudFirestoreService {
     attachment: attachment,
   );
 
+  /// Fits the 200-character limit of previews and quoted messages.
+  static String shortPreview(String text) => text.length <= 200
+      ? text
+      // Whole characters only, and emoji can count double.
+      : '${String.fromCharCodes(text.runes.take(90))}...';
+
   Future<String> _writeMessage({
     required String requestId,
     required String messageId,
     required String text,
     ChatAttachment? attachment,
+    MessageReply? replyTo,
   }) async {
     final uid = _requireAuthenticatedUid();
     final conversationId = _validatedDocumentId(requestId, 'requestId');
@@ -995,16 +1114,13 @@ class CloudFirestoreService {
       );
     }
 
-    final message = _conversations
-        .doc(conversationId)
-        .collection('messages')
-        .doc(validatedMessageId);
+    final conversation = _conversations.doc(conversationId);
+    final message = conversation.collection('messages').doc(validatedMessageId);
     await _firestore.runTransaction<void>((transaction) async {
       final existing = await transaction.get(message);
       if (existing.exists) {
         final data = existing.data();
         if (data == null ||
-            data.length != (attachment == null ? 3 : 4) ||
             (data['attachment'] as Map?)?['path'] != attachment?.path ||
             data['senderUid'] != uid ||
             data['text'] != cleanText ||
@@ -1016,13 +1132,40 @@ class CloudFirestoreService {
         return;
       }
 
+      final conversationData = (await transaction.get(conversation)).data();
+      if (conversationData == null) {
+        throw StateError('This conversation does not exist.');
+      }
+      final receiver = Conversation.fromFirestore(
+        conversationId,
+        conversationData,
+      ).otherUid(uid);
       transaction.set(message, {
         'senderUid': uid,
         'text': cleanText,
         if (attachment != null) 'attachment': attachment.toMap(),
+        if (replyTo != null)
+          'replyTo': {
+            'id': replyTo.id,
+            'senderUid': replyTo.senderUid,
+            'text': shortPreview(replyTo.text),
+          },
         'createdAt': FieldValue.serverTimestamp(),
       });
+      if (receiver == null) return;
+      transaction.update(conversation, {
+        'lastMessage': {
+          'id': validatedMessageId,
+          'senderUid': uid,
+          'text': shortPreview(
+            cleanText.isEmpty ? attachment!.label : cleanText,
+          ),
+        },
+        FieldPath(['unread', receiver]): FieldValue.increment(1),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
+    PushSender.report('message', conversationId);
     return message.id;
   }
 
@@ -1045,17 +1188,118 @@ class CloudFirestoreService {
     );
   }
 
-  Future<Student?> getPublicProfile(String uid) async {
+  /// Names and photos change rarely, so every screen shares what was read in
+  /// the last few minutes.
+  static const _profileLifetime = Duration(minutes: 5);
+  static final Map<String, (DateTime, Student)> _recentProfiles = {};
+  static DateTime? _allLoadedAt;
+
+  static void clearProfileCache() {
+    _recentProfiles.clear();
+    _allLoadedAt = null;
+  }
+
+  static bool _isRecent(DateTime? time) =>
+      time != null && DateTime.now().difference(time) < _profileLifetime;
+
+  List<Student> _rememberProfiles(QuerySnapshot<Map<String, dynamic>> result) {
+    final now = DateTime.now();
+    final students = [
+      for (final document in result.docs)
+        _studentFromFirestore(document.id, document.data()),
+    ];
+    for (final student in students) {
+      _recentProfiles[student.id!] = (now, student);
+    }
+    return students;
+  }
+
+  static const studentPageSize = 20;
+
+  /// One page of students by name. Pass the last one to get the next page.
+  Future<List<Student>> getStudentPage({Student? after}) async {
     _requireAuthenticatedUid();
+    var query = _publicProfiles
+        .orderBy('displayName')
+        .orderBy(FieldPath.documentId)
+        .limit(studentPageSize);
+    if (after != null) query = query.startAfter([after.name, after.id]);
+    return _rememberProfiles(await query.get());
+  }
+
+  /// Everyone, for search and matching: Firestore cannot search inside text.
+  Future<List<Student>> getAllStudents({bool refresh = false}) async {
+    _requireAuthenticatedUid();
+    if (refresh || !_isRecent(_allLoadedAt)) {
+      final students = _rememberProfiles(await _publicProfiles.get());
+      final ids = {for (final student in students) student.id};
+      _recentProfiles.removeWhere((id, _) => !ids.contains(id));
+      _allLoadedAt = DateTime.now();
+    }
+    return [for (final (_, student) in _recentProfiles.values) student];
+  }
+
+  /// The copy on this device, or null. Never waits for the network.
+  Future<Student?> getSavedProfile(String uid) async {
+    try {
+      final snapshot = await _publicProfiles
+          .doc(uid)
+          .get(const GetOptions(source: Source.cache));
+      final data = snapshot.data();
+      return data == null ? null : _studentFromFirestore(uid, data);
+    } on FirebaseException {
+      return null;
+    }
+  }
+
+  Future<Student?> getPublicProfile(String uid) async {
+    final me = _requireAuthenticatedUid();
     if (uid.trim().isEmpty) {
       throw ArgumentError.value(uid, 'uid', 'Must not be empty.');
+    }
+    if (_recentProfiles[uid] case (
+      final time,
+      final student,
+    ) when uid != me && _isRecent(time)) {
+      return student;
     }
 
     final snapshot = await _publicProfiles.doc(uid).get();
     final data = snapshot.data();
     if (!snapshot.exists || data == null) return null;
-    return _studentFromFirestore(snapshot.id, data);
+    final student = _studentFromFirestore(snapshot.id, data);
+    _recentProfiles[uid] = (DateTime.now(), student);
+    return student;
   }
+
+  DocumentReference<Map<String, dynamic>> _presence(String uid) =>
+      _firestore.collection('presence').doc(uid);
+
+  Future<void> setPresence({required bool online}) => _presence(
+    _requireAuthenticatedUid(),
+  ).set({'online': online, 'lastSeen': FieldValue.serverTimestamp()});
+
+  /// Visible only between connected students.
+  Stream<({bool online, DateTime lastSeen})?> watchPresence(String uid) =>
+      _presence(uid).snapshots().map((snapshot) {
+        final data = snapshot.data();
+        final lastSeen = data?['lastSeen'];
+        return lastSeen is Timestamp
+            ? (online: data!['online'] == true, lastSeen: lastSeen.toDate())
+            : null;
+      });
+
+  /// When this student last opened their notifications, on any device.
+  Stream<DateTime?> watchNotificationsSeenAt() =>
+      _users.doc(_requireAuthenticatedUid()).snapshots().map((snapshot) {
+        final value = snapshot.data()?['notificationsSeenAt'];
+        return value is Timestamp ? value.toDate() : null;
+      });
+
+  Future<void> markNotificationsSeen() =>
+      _users.doc(_requireAuthenticatedUid()).set({
+        'notificationsSeenAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
   Future<Student> createUserProfile(
     String uid,

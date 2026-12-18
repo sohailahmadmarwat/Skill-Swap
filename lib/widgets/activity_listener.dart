@@ -5,38 +5,24 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
+import '../models/conversation.dart';
 import '../models/scheduled_session.dart';
 import '../models/swap_request.dart';
 import '../models/user_session.dart';
 import '../screens/call_screen.dart';
+import '../services/app_activity.dart';
 import '../services/call_controller.dart';
 import '../services/call_service.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/device_bridge.dart';
+import '../services/incoming_calls.dart';
+import '../services/presence.dart';
 import '../services/push_notifications.dart';
 import '../services/session_reminders.dart';
 import '../services/user_preferences.dart';
 
 final appNavigatorKey = GlobalKey<NavigatorState>();
 final appMessengerKey = GlobalKey<ScaffoldMessengerState>();
-
-/// Things waiting for this user's answer, shown as counts in the menu.
-class AppActivity extends ChangeNotifier {
-  AppActivity._();
-
-  static final AppActivity instance = AppActivity._();
-
-  int pendingRequests = 0;
-  int pendingSessions = 0;
-
-  int get total => pendingRequests + pendingSessions;
-
-  void update({int? requests, int? sessions}) {
-    pendingRequests = requests ?? pendingRequests;
-    pendingSessions = sessions ?? pendingSessions;
-    notifyListeners();
-  }
-}
 
 /// Finds items that appeared since the previous snapshot. The first snapshot
 /// is what already existed, so it announces nothing.
@@ -51,8 +37,8 @@ class NewItemTracker {
   }
 }
 
-/// Keeps the open app live: rings for calls, announces new requests and
-/// session proposals, and opens the right screen from a notification.
+/// Keeps the open app live: feeds [AppActivity], rings for calls,
+/// announces what is new, and opens the right screen from a notification.
 class ActivityListener extends StatefulWidget {
   const ActivityListener({super.key, required this.child});
 
@@ -89,6 +75,15 @@ class _ActivityListenerState extends State<ActivityListener> {
   Timer? _retry;
   String? _uid;
 
+  static const AppRoute _requestsRoute = (
+    name: '/swap-requests',
+    argument: null,
+  );
+  static const AppRoute _scheduleRoute = (name: '/schedule', argument: null);
+
+  // Kept while reconnecting, so nothing is announced twice.
+  late NewItemTracker _requests, _answers, _sessions, _messages;
+
   @override
   void initState() {
     super.initState();
@@ -98,45 +93,38 @@ class _ActivityListenerState extends State<ActivityListener> {
         final uid = user != null && user.emailVerified ? user.uid : null;
         if (uid == _uid) return;
         _uid = uid;
+        _requests = NewItemTracker();
+        _answers = NewItemTracker();
+        _sessions = NewItemTracker();
+        _messages = NewItemTracker();
         _restart();
         if (uid != null) {
           unawaited(PushNotifications.instance.restore());
+          Presence.instance.start();
         } else {
+          unawaited(Presence.instance.stop());
           unawaited(SessionReminders.instance.clear());
         }
       }),
     );
-    const schedule = (name: '/schedule', argument: null);
     unawaited(SessionReminders.instance.restore());
     SessionReminders.instance.onDue = (reminder) =>
-        _announce('${reminder.title}.', schedule);
+        _announce('${reminder.title}.', _scheduleRoute);
     unawaited(
-      DeviceBridge.onReminderTapped(() => ActivityListener._open(schedule)),
+      DeviceBridge.onReminderTapped(
+        () => ActivityListener._open(_scheduleRoute),
+      ),
     );
+    unawaited(IncomingCalls.instance.start());
     if (PushNotifications.instance.supported) _listenForNotifications();
   }
 
   void _listenForNotifications() {
-    _appSubscriptions
-      ..add(
-        FirebaseMessaging.onMessageOpenedApp.listen(
-          (message) => _openNotification(message),
-        ),
-      )
-      ..add(
-        FirebaseMessaging.onMessage.listen((message) {
-          // Requests, sessions and calls are already announced live below.
-          const types = {'message', 'request_answered', 'missed_call'};
-          final notification = message.notification;
-          if (notification == null || !types.contains(message.data['type'])) {
-            return;
-          }
-          _announce(
-            [notification.title, notification.body].nonNulls.join(': '),
-            routeForNotification(message.data),
-          );
-        }),
-      );
+    // Nothing listens for messages while the app is open: the live updates
+    // below already announce everything a push would.
+    _appSubscriptions.add(
+      FirebaseMessaging.onMessageOpenedApp.listen(_openNotification),
+    );
     unawaited(
       FirebaseMessaging.instance.getInitialMessage().then((message) {
         if (message != null) _openNotification(message);
@@ -159,31 +147,57 @@ class _ActivityListenerState extends State<ActivityListener> {
 
   void _restart() {
     _stop();
-    AppActivity.instance.update(requests: 0, sessions: 0);
+    final activity = AppActivity.instance;
     final uid = _uid;
+    if (activity.uid != uid) activity.reset(uid);
     if (uid == null) return;
 
     final service = CloudFirestoreService();
-    final requests = NewItemTracker();
-    final sessions = NewItemTracker();
+    final calls = CallService();
     _userSubscriptions
       ..add(
         service.watchIncomingRequests().listen((items) {
-          final pending = items
-              .where((item) => item.status == SwapRequestStatus.pending)
-              .map((item) => item.id);
-          AppActivity.instance.update(requests: pending.length);
-          if (requests.newIn(pending).isNotEmpty) {
-            _announce('You have a new swap request.', (
-              name: '/swap-requests',
-              argument: null,
-            ));
-          }
+          activity.update(incoming: items);
+          _announceNew(
+            service,
+            _requests,
+            {
+              for (final item in items)
+                if (item.status == SwapRequestStatus.pending)
+                  item.id: item.senderUid,
+            },
+            (_, name) => NotificationText.request(name),
+            (_) => _requestsRoute,
+          );
+        }, onError: _onError),
+      )
+      ..add(
+        service.watchOutgoingRequests().listen((items) {
+          activity.update(outgoing: items);
+          final byKey = {
+            for (final item in items)
+              if (item.status != SwapRequestStatus.pending)
+                '${item.id}-${item.status.name}': item,
+          };
+          _announceNew(
+            service,
+            _answers,
+            {
+              for (final MapEntry(:key, :value) in byKey.entries)
+                key: value.receiverUid,
+            },
+            (key, name) => byKey[key]!.status == SwapRequestStatus.accepted
+                ? NotificationText.accepted(name)
+                : NotificationText.declined(name),
+            (key) => byKey[key]!.status == SwapRequestStatus.accepted
+                ? (name: '/chat', argument: byKey[key]!.id)
+                : _requestsRoute,
+          );
         }, onError: _onError),
       )
       ..add(
         service.watchScheduledSessions().listen((items) {
-          final now = DateTime.now();
+          activity.update(sessions: items);
           unawaited(
             SessionReminders.instance.sync(
               uid: uid,
@@ -192,30 +206,99 @@ class _ActivityListenerState extends State<ActivityListener> {
                   (await service.getPublicProfile(partner))?.name,
             ),
           );
-          final pending = items
-              .where(
-                (item) =>
-                    item.status == ScheduledSessionStatus.pending &&
-                    item.proposedByUid != uid &&
-                    item.startsAt.isAfter(now),
-              )
-              .map((item) => item.id);
-          AppActivity.instance.update(sessions: pending.length);
-          if (sessions.newIn(pending).isNotEmpty) {
-            _announce('You have a new session proposal.', (
-              name: '/schedule',
-              argument: null,
-            ));
-          }
+          final now = DateTime.now();
+          final byId = {
+            for (final item in items)
+              if (item.status == ScheduledSessionStatus.pending &&
+                  item.proposedByUid != uid &&
+                  item.startsAt.isAfter(now))
+                item.id: item,
+          };
+          _announceNew(
+            service,
+            _sessions,
+            {
+              for (final MapEntry(:key, :value) in byId.entries)
+                key: value.proposedByUid,
+            },
+            (id, name) => NotificationText.session(name, byId[id]!.startsAt),
+            (_) => _scheduleRoute,
+          );
         }, onError: _onError),
       )
       ..add(
-        CallService().watchIncomingCalls().listen((calls) {
-          for (final call in calls) {
+        service.watchConversations().listen((items) {
+          activity.update(conversations: items);
+          final byKey = <String, Conversation>{
+            for (final item in items)
+              if (item.unreadFor(uid) > 0 &&
+                  item.lastMessage != null &&
+                  item.lastMessage!.senderUid != uid)
+                item.lastMessage!.id: item,
+          };
+          _announceNew(
+            service,
+            _messages,
+            {
+              for (final MapEntry(:key, :value) in byKey.entries)
+                if (value.id != activity.openChatId) key: value.otherUid(uid)!,
+            },
+            (key, name) => key.startsWith('call_')
+                ? NotificationText.missedCall(name)
+                : NotificationText.message(name, byKey[key]!.lastMessage!.text),
+            (key) => (name: '/chat', argument: byKey[key]!.id),
+            known: byKey.keys,
+          );
+        }, onError: _onError),
+      )
+      ..add(
+        calls.watchIncomingCalls().listen((items) {
+          for (final call in items) {
             unawaited(_ring(call, service));
           }
         }, onError: _onError),
+      )
+      // Only the notification list needs these two, so a problem with them
+      // must not interrupt the rest.
+      ..add(
+        calls.watchMissedCalls().listen(
+          (items) => activity.update(missedCalls: items),
+          onError: (Object error) => debugPrint('Missed calls: $error'),
+        ),
+      )
+      ..add(
+        service.watchNotificationsSeenAt().listen(
+          activity.updateSeenAt,
+          onError: (Object error) => debugPrint('Notifications seen: $error'),
+        ),
       );
+  }
+
+  /// Announces items that were not in the previous snapshot. [people] holds
+  /// whose name belongs to each new item.
+  void _announceNew(
+    CloudFirestoreService service,
+    NewItemTracker tracker,
+    Map<String, String> people,
+    String Function(String id, String name) text,
+    AppRoute Function(String id) route, {
+    Iterable<String>? known,
+  }) {
+    for (final id in tracker.newIn(known ?? people.keys)) {
+      final person = people[id];
+      if (person == null || UserPreferences.instance.isBlocked(person)) {
+        continue;
+      }
+      unawaited(() async {
+        String? name;
+        try {
+          name = (await service.getPublicProfile(person))?.name;
+        } catch (error) {
+          debugPrint('Announced without a name: $error');
+        }
+        if (mounted) _announce(text(id, name ?? 'A student'), route(id));
+      }());
+    }
   }
 
   void _onError(Object error) {
@@ -230,20 +313,32 @@ class _ActivityListenerState extends State<ActivityListener> {
     // Already in a call: let this one ring out as missed.
     if (CallScreen.isOpen) return;
     CallScreen.isOpen = true;
+    // The call may have started the app. Splash replaces whatever is on top
+    // of it, so wait until sign-in is restored.
+    while (UserSession.userId == null && mounted && call.isFresh) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     String name = 'Your swap partner';
     String? image;
     try {
-      final caller = await service.getPublicProfile(call.callerUid);
+      final caller = await service
+          .getPublicProfile(call.callerUid)
+          .timeout(const Duration(seconds: 2));
       name = caller?.name ?? name;
       image = caller?.image;
     } catch (error) {
       debugPrint('Caller profile unavailable: $error');
     }
     final navigator = appNavigatorKey.currentState;
-    if (!mounted || navigator == null) {
+    if (!mounted || navigator == null || UserSession.userId == null) {
       CallScreen.isOpen = false;
       return;
     }
+    unawaited(
+      IncomingCalls.instance
+          .announce(call, name, image)
+          .catchError((Object error) => debugPrint('Not ringing: $error')),
+    );
     unawaited(
       navigator.push(
         MaterialPageRoute<void>(

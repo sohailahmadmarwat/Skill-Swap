@@ -18,7 +18,7 @@ Future<bool> showConfirmDialog(
     builder: (dialogContext) => AlertDialog(
       icon: Icon(
         icon,
-        color: destructive ? AppColors.accentPink : AppColors.accentCyan,
+        color: destructive ? AppColors.error : AppColors.primary,
         semanticLabel: destructive ? 'Warning' : null,
       ),
       title: Text(title),
@@ -34,7 +34,7 @@ Future<bool> showConfirmDialog(
           style: destructive
               ? ElevatedButton.styleFrom(
                   backgroundColor: AppColors.danger,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppColors.textPrimary,
                 )
               : null,
           onPressed: () => Navigator.pop(dialogContext, true),

@@ -48,8 +48,8 @@ const helpFaqs = <({String question, String answer})>[
   (
     question: 'Can I take back a request I sent?',
     answer:
-        'Yes, until it is answered. Open My Requests → Outgoing and tap '
-        'Withdraw.',
+        'Yes, until it is answered. Tap Pending on the student, or open '
+        'Requests → Outgoing, and choose Cancel request.',
   ),
   (
     question: 'How do I delete my account?',
@@ -109,14 +109,14 @@ Future<void> showHelpCenter(BuildContext context) {
               children: [
                 const Icon(
                   Icons.help_outline_rounded,
-                  color: AppColors.accentCyan,
+                  color: AppColors.primary,
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
                     'Help & Support',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                     ),
@@ -140,7 +140,7 @@ Future<void> showHelpCenter(BuildContext context) {
             const SizedBox(height: 6),
             const Text(
               '1. Add what you can teach and want to learn in "Edit Profile & Skills".\n'
-              '2. Open "Matches" or "Search" and tap Send Request.\n'
+              '2. Open "Matches" or "Search" and tap Connect.\n'
               '3. After a request is accepted, chat, schedule and rate your session.',
               style: TextStyle(
                 color: AppColors.textSecondary,
@@ -164,12 +164,12 @@ Future<void> showHelpCenter(BuildContext context) {
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   minTileHeight: 48,
-                  iconColor: AppColors.accentCyan,
+                  iconColor: AppColors.accent,
                   collapsedIconColor: AppColors.textSecondary,
                   title: Text(
                     faq.question,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -191,13 +191,13 @@ Future<void> showHelpCenter(BuildContext context) {
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: AppColors.glassBoxDecoration(radius: 14),
+              decoration: AppColors.card(radius: 14),
               child: const Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     Icons.shield_outlined,
-                    color: AppColors.accentCyan,
+                    color: AppColors.primary,
                     semanticLabel: 'Safety',
                   ),
                   SizedBox(width: 10),

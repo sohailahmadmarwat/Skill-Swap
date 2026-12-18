@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../services/firebase_storage_service.dart';
 import '../theme/colors.dart';
+import 'network_photo.dart';
 
 class ProfileCover extends StatefulWidget {
   const ProfileCover({
@@ -60,12 +61,7 @@ class _ProfileCoverState extends State<ProfileCover> {
     );
   }
 
-  Widget _defaultCover() => Image.asset(
-    'assets/images/cover.jpg',
-    width: double.infinity,
-    height: widget.height,
-    fit: BoxFit.cover,
-  );
+  Widget _defaultCover() => const ColoredBox(color: AppColors.sentBubble);
 
   Widget _backgroundImage() {
     final cover = widget.coverPhoto?.trim();
@@ -90,12 +86,11 @@ class _ProfileCoverState extends State<ProfileCover> {
 
     final uri = Uri.tryParse(cover);
     if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
-      return Image.network(
+      return NetworkPhoto(
         cover,
         width: double.infinity,
         height: widget.height,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _defaultCover(),
+        fallback: _defaultCover(),
       );
     }
 
@@ -111,18 +106,8 @@ class _ProfileCoverState extends State<ProfileCover> {
         fit: StackFit.expand,
         children: [
           _backgroundImage(),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Colors.black.withValues(alpha: 0.2),
-                  AppColors.background.withValues(alpha: 0.72),
-                ],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
-          ),
+          // Keeps the buttons on top readable over any photo.
+          ColoredBox(color: AppColors.background.withValues(alpha: 0.35)),
           if (widget.child != null) widget.child!,
         ],
       ),

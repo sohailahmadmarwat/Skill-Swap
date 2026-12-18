@@ -1,0 +1,11 @@
+# A Cloudflare Worker on the free plan (100,000 requests a day, no card).
+name = "skillswap-push"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "skill-swap-89bf0"
+APP_URL = "https://skill-swap-89bf0.web.app"
+
+# The service account key is a secret, never a variable in this file:
+#   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT < key.json

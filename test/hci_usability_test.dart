@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/models/user_session.dart';
 import 'package:skill_swap/screens/edit_profile_screen.dart';
-import 'package:skill_swap/screens/home_screen.dart';
 import 'package:skill_swap/services/cloud_firestore_services.dart';
 import 'package:skill_swap/services/firebase_auth_service.dart';
 import 'package:skill_swap/widgets/app_drawer.dart';
@@ -53,22 +52,27 @@ void main() {
 
   tearDown(UserSession.clear);
 
-  testWidgets('HomeScreen help button opens 3-step guide for new users', (
-    tester,
-  ) async {
+  testWidgets('The menu opens the 3-step guide for new users', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: HomeScreen(
-          profilesStreamFactory: () => Stream.value(const <Student>[]),
+        home: Scaffold(
+          body: AppDrawer(firestoreService: _FakeProfileFirestoreService()),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('homeHelpButton')));
+    final help = find.byKey(const ValueKey('howItWorksItem'));
+    await tester.scrollUntilVisible(
+      help,
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(help);
     await tester.pumpAndSettle();
 
-    expect(find.text('How SkillSwap Works'), findsOneWidget);
+    expect(find.text('How SkillSwap Works'), findsWidgets);
     expect(find.text('Add your skills'), findsOneWidget);
     expect(find.text('Find a match & send a request'), findsOneWidget);
     expect(find.text('Accept, chat, schedule & rate'), findsOneWidget);

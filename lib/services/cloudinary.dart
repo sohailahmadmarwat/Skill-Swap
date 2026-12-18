@@ -74,6 +74,23 @@ class Cloudinary {
     return extension == null ? '$base/$id' : '$base/$id.$extension';
   }
 
+  /// The same photo no wider than [pixels] and in the smallest format the
+  /// device understands. Addresses from other sites stay as they are.
+  static String sized(String url, int pixels) {
+    const marker = '/image/upload/';
+    if (!url.startsWith('https://res.cloudinary.com/') ||
+        !url.contains(marker)) {
+      return url;
+    }
+    // A few fixed sizes, so every screen shares the same stored copies.
+    const sizes = [128, 256, 512, 1024, 1600];
+    final width = sizes.firstWhere(
+      (size) => size >= pixels,
+      orElse: () => sizes.last,
+    );
+    return url.replaceFirst(marker, '${marker}c_limit,w_$width/f_auto,q_auto/');
+  }
+
   /// [path] decides the address of the file, see [urlFor].
   CloudinaryUpload upload({
     required String path,

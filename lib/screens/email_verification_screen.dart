@@ -155,7 +155,6 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   Widget build(BuildContext context) {
     final email = _user?.email ?? 'your email address';
     return Scaffold(
-      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Verify your email'),
         leading: IconButton(
@@ -173,16 +172,16 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: const Color(0xD9161536),
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
                       Icons.mark_email_unread_outlined,
-                      color: AppColors.accentCyan,
+                      color: AppColors.primary,
                       size: 56,
                     ),
                     const SizedBox(height: 20),
@@ -190,7 +189,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                       'Check your inbox',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
                       ),
@@ -212,8 +211,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: _messageIsError
-                              ? AppColors.accentPink
-                              : AppColors.accentCyan,
+                              ? AppColors.error
+                              : AppColors.accent,
                         ),
                       ),
                     ],

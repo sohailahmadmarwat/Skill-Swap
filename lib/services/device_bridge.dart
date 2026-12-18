@@ -31,4 +31,13 @@ class DeviceBridge {
 
   static Future<void> stopScreenShare() =>
       _channel.invokeMethod('stopScreenShare');
+
+  /// The phone's ringtone and vibration, unless it is set to silent.
+  static Future<void> startRinging() => _channel.invokeMethod('startRinging');
+
+  static Future<void> stopRinging() => _channel.invokeMethod('stopRinging');
+
+  /// Lets an answered call be used before the phone is unlocked.
+  static Future<void> showOverLock(bool value) =>
+      _channel.invokeMethod('showOverLock', value);
 }

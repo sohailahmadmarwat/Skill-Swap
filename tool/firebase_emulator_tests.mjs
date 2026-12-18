@@ -120,7 +120,31 @@ function updateWrite(collection, id, fields, options = {}) {
   return write;
 }
 
+const pairIdOf = (first, second) => [first, second].sort().join('_');
+
+function pairWrite(sender, receiver, requestId) {
+  return updateWrite('requestPairs', pairIdOf(sender, receiver), { requestId }, {
+    transforms: serverTimestampTransforms('updatedAt'),
+  });
+}
+
+// New requests must claim their pair record. Most tests are about something
+// else, so it is freed and claimed here for them.
 async function commit(token, writes) {
+  const claims = [];
+  for (const { update, currentDocument } of writes) {
+    const [collection, id] = update?.name.split('/documents/')[1].split('/') ?? [];
+    if (collection !== 'swapRequests' || currentDocument?.exists !== false) continue;
+    const { senderUid, receiverUid } = update.fields;
+    if (token === 'owner' || !senderUid || !receiverUid) continue;
+    const pair = [senderUid.stringValue, receiverUid.stringValue];
+    await rawCommit('owner', [deleteWrite('requestPairs', pairIdOf(...pair))]);
+    claims.push(pairWrite(...pair, id));
+  }
+  return rawCommit(token, [...writes, ...claims]);
+}
+
+async function rawCommit(token, writes) {
   return fetch(`${firestoreBase}:commit`, {
     method: 'POST',
     headers: {
@@ -932,11 +956,6 @@ async function swapRequestTests(studentA, studentB, studentC) {
       await commit(studentA.token, [deleteWrite('swapRequests', requestId)]),
       'Request deletion',
     );
-  });
-
-  await check('distinct duplicate pending documents remain possible under rules', async () => {
-    const duplicate = await createRequest(studentA.token, requestFields);
-    assert.equal(duplicate.status, 200, JSON.stringify(await responseJson(duplicate)));
   });
 
   return requestId;
@@ -2659,7 +2678,10 @@ async function callAndAttachmentTests(studentA, studentB, studentC, requestId) {
       'reopening a call',
     );
     await ok(await createCall(studentA, 'call-2'));
-    await expectDenied(await updateCall(studentB, 'call-2', over('missed')), 'callee marking missed');
+    await expectDenied(
+      await updateCall(studentB, 'call-2', over('missed')),
+      'callee marking missed while it still rings',
+    );
     await ok(await updateCall(studentB, 'call-2', over('declined')));
   });
 
@@ -2927,6 +2949,214 @@ async function blockingAndDeletionTests() {
   });
 }
 
+async function requestPairAndUnreadTests() {
+  const ok = async (response) =>
+    assert.equal(response.status, 200, await response.text());
+  const [alice, bob, carol] = [await createUser(), await createUser(), await createUser()];
+  const skills = { [alice.uid]: ['Dart', 'Design'], [bob.uid]: ['Design', 'Dart'] };
+  for (const user of [alice, bob]) {
+    const [teach, learn] = skills[user.uid];
+    await ok(await createProfile(user, profileFields({
+      teachSkills: [teach], learnSkills: [learn],
+      teachSkillKeys: [teach.toLowerCase()], learnSkillKeys: [learn.toLowerCase()],
+    })));
+  }
+  const requestWrite = (from, to, id) => {
+    const [offered, requested] = skills[from.uid];
+    return updateWrite('swapRequests', id, {
+      senderUid: from.uid, receiverUid: to.uid,
+      offeredSkill: offered, requestedSkill: requested,
+      offeredSkillKey: offered.toLowerCase(), requestedSkillKey: requested.toLowerCase(),
+      status: 'pending',
+    }, {
+      transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+      precondition: { exists: false },
+    });
+  };
+  const send = (from, to, id) =>
+    rawCommit(from.token, [requestWrite(from, to, id), pairWrite(from.uid, to.uid, id)]);
+  const answer = (user, id, status) =>
+    rawCommit(user.token, [
+      updateWrite('swapRequests', id, { status }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+    ]);
+
+  await check('a request must claim the pair record', async () => {
+    await expectDenied(
+      await rawCommit(alice.token, [requestWrite(alice, bob, 'pair-0')]),
+      'request without a claim',
+    );
+    await expectDenied(
+      await rawCommit(alice.token, [pairWrite(alice.uid, bob.uid, 'pair-0')]),
+      'claim without a request',
+    );
+  });
+
+  await check('simultaneous taps and opposite directions create one request', async () => {
+    const responses = await Promise.all([
+      send(alice, bob, 'pair-1'), send(alice, bob, 'pair-2'), send(bob, alice, 'pair-3'),
+    ]);
+    const accepted = responses.filter((response) => response.status === 200);
+    assert.equal(accepted.length, 1, responses.map((r) => r.status).join());
+    await expectDenied(await send(alice, bob, 'pair-4'), 'second request');
+    await expectDenied(await send(bob, alice, 'pair-5'), 'opposite request');
+  });
+
+  const openId = async () => {
+    const response = await getDocument('requestPairs', pairIdOf(alice.uid, bob.uid), alice.token);
+    return (await response.json()).fields.requestId.stringValue;
+  };
+
+  await check('a new request is allowed after declining or cancelling', async () => {
+    const first = await openId();
+    const sender = first === 'pair-3' ? bob : alice;
+    const receiver = sender === bob ? alice : bob;
+    await ok(await answer(receiver, first, 'rejected'));
+    await ok(await send(bob, alice, 'pair-6'));
+    await ok(await rawCommit(bob.token, [deleteWrite('swapRequests', 'pair-6')]));
+    await ok(await send(alice, bob, 'pair-7'));
+  });
+
+  await check('pair records are private and cannot be deleted', async () => {
+    const id = pairIdOf(alice.uid, bob.uid);
+    await expectDenied(await getDocument('requestPairs', id, carol.token), 'outsider reading');
+    await expectDenied(
+      await rawCommit(alice.token, [deleteWrite('requestPairs', id)]),
+      'deleting a claim',
+    );
+  });
+
+  const seen = (user, online) =>
+    rawCommit(user.token, [
+      updateWrite('presence', user.uid, { online }, {
+        transforms: serverTimestampTransforms('lastSeen'),
+      }),
+    ]);
+
+  await check('last seen is visible only to connected students', async () => {
+    await ok(await seen(bob, true));
+    await expectDenied(await getDocument('presence', bob.uid, alice.token), 'before connecting');
+    await ok(await answer(bob, 'pair-7', 'accepted'));
+    await ok(await getDocument('presence', bob.uid, alice.token));
+    await expectDenied(await getDocument('presence', bob.uid, carol.token), 'outsider');
+    await expectDenied(
+      await rawCommit(carol.token, [
+        updateWrite('presence', bob.uid, { online: false }, {
+          transforms: serverTimestampTransforms('lastSeen'),
+        }),
+      ]),
+      'writing for someone else',
+    );
+  });
+
+  await check('connected students cannot open another request', async () => {
+    await expectDenied(await send(alice, bob, 'pair-8'), 'request while connected');
+  });
+
+  const chat = 'pair-7';
+  const summary = (fields) =>
+    updateWrite('conversations', chat, fields, {
+      transforms: serverTimestampTransforms('updatedAt'),
+    });
+  const messageWrite = (id, fields) =>
+    updateWrite(`conversations/${chat}/messages`, id, { text: 'Hello', ...fields }, {
+      transforms: serverTimestampTransforms('createdAt'),
+      precondition: { exists: false },
+    });
+  const last = (id, user, text = 'Hello') => ({ id, senderUid: user.uid, text });
+
+  await check('a message updates the preview and one unread count', async () => {
+    await ok(await rawCommit(alice.token, [
+      updateWrite('conversations', chat, {
+        requestId: chat, participantUids: [alice.uid, bob.uid],
+      }, {
+        transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+        precondition: { exists: false },
+      }),
+    ]));
+    await ok(await rawCommit(alice.token, [
+      messageWrite('m1', { senderUid: alice.uid }),
+      summary({ lastMessage: last('m1', alice), unread: { [bob.uid]: 1 } }),
+    ]));
+    await expectDenied(
+      await rawCommit(alice.token, [
+        summary({ lastMessage: last('m1', alice, 'Changed'), unread: { [bob.uid]: 2 } }),
+      ]),
+      'changing the preview without a message',
+    );
+    await expectDenied(
+      await rawCommit(alice.token, [
+        messageWrite('m2', { senderUid: alice.uid }),
+        summary({ lastMessage: last('m2', alice), unread: { [bob.uid]: 50 } }),
+      ]),
+      'inflating the unread count',
+    );
+    await ok(await rawCommit(alice.token, [
+      messageWrite('m2', {
+        senderUid: alice.uid,
+        replyTo: { id: 'm1', senderUid: alice.uid, text: 'Hello' },
+      }),
+      summary({ lastMessage: last('m2', alice), unread: { [bob.uid]: 2 } }),
+    ]));
+  });
+
+  const read = (user, target, unread) =>
+    rawCommit(user.token, [
+      updateWrite('conversations', chat, { unread }, {
+        transforms: serverTimestampTransforms(`readAt.\`${target.uid}\``),
+      }),
+    ]);
+
+  await check('opening a chat clears only your own count', async () => {
+    await expectDenied(await read(alice, bob, { [bob.uid]: 0 }), 'clearing for someone else');
+    await expectDenied(await read(carol, carol, { [carol.uid]: 0 }), 'outsider');
+    await ok(await read(bob, bob, { [bob.uid]: 0 }));
+    await ok(await read(alice, alice, { [bob.uid]: 0, [alice.uid]: 0 }));
+  });
+
+  const callWrite = (id) =>
+    updateWrite('calls', id, {
+      requestId: chat, callerUid: alice.uid, calleeUid: bob.uid, video: false,
+      status: 'ringing', offer: 'v=0', answer: '',
+    }, {
+      transforms: serverTimestampTransforms('createdAt', 'updatedAt'),
+      precondition: { exists: false },
+    });
+  const endCall = (user, id, status, fields = {}) =>
+    rawCommit(user.token, [
+      updateWrite('calls', id, { status, offer: '', answer: '' }, {
+        transforms: serverTimestampTransforms('updatedAt'),
+      }),
+      messageWrite(`call_${id}`, {
+        senderUid: alice.uid, text: '',
+        call: { id, video: false, status, seconds: 0 },
+        ...fields,
+      }),
+    ]);
+
+  await check('a finished call leaves one honest chat entry', async () => {
+    await ok(await rawCommit(alice.token, [callWrite('call-a')]));
+    await expectDenied(
+      await rawCommit(alice.token, [
+        messageWrite('call_call-a', {
+          senderUid: alice.uid, text: '',
+          call: { id: 'call-a', video: false, status: 'missed', seconds: 0 },
+        }),
+      ]),
+      'entry while the call still rings',
+    );
+    await expectDenied(
+      await endCall(bob, 'call-a', 'declined', { senderUid: bob.uid }),
+      'wrong caller',
+    );
+    await ok(await endCall(bob, 'call-a', 'declined'));
+    await ok(await rawCommit(alice.token, [callWrite('call-b')]));
+    await ok(await endCall(alice, 'call-b', 'missed'));
+    await expectDenied(await endCall(alice, 'call-b', 'missed'), 'a second entry');
+  });
+}
+
 const studentA = await createUser();
 const studentB = await createUser();
 const studentC = await createUser();
@@ -2939,5 +3169,6 @@ await storageTests(studentA, studentB);
 await adminSecurityTests(studentA, studentB, studentC);
 await callAndAttachmentTests(studentA, studentB, studentC, acceptedRequestId);
 await blockingAndDeletionTests();
+await requestPairAndUnreadTests();
 await unverifiedAccessTests(studentA, studentB, acceptedRequestId);
 console.log(`Passed ${passed} Firebase Emulator checks.`);

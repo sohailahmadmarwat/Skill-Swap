@@ -68,7 +68,9 @@ assets/images/              logo, backgrounds, illustrations, student photos
 - **Chat attachments:** photos, videos (MP4, MOV, WebM or 3GP up to 100 MB, or a 30-second recording), voice messages (up to 3 minutes) and Word, PDF, PowerPoint, Excel or text files up to 10 MB, stored in Cloudinary under `chat_media/{requestId}/{senderUid}/{messageId}`. The message is readable only by the two students, but anyone who has a file's link can open it, and the app cannot delete files from Cloudinary.
 - **Calls:** voice and video over WebRTC, device to device. Firestore `calls/{callId}` only sets up the connection, and its details are erased when the call ends. In a video call, the screen can be shared from a computer browser or an Android phone.
 - **Session reminders:** 1 day and 15 minutes before an accepted session. Android sets its own alarms, so they appear with the app closed; elsewhere the app must be open. They can be switched off in Account & Privacy.
-- **Notifications:** opt-in per device. `functions/` sends them through Firebase Cloud Messaging; message text is never included. While the app is open, new requests, session proposals and calls also appear live without Cloud Functions.
+- **Notifications:** opt-in per device. The free Cloudflare Worker in `push/` sends them through Firebase Cloud Messaging while the app is closed, after checking each event in Firestore. While the app is open everything appears live without it. Message previews are hidden on a locked screen when the phone is set to hide sensitive content.
+- **Incoming calls:** the phone's ringtone and vibration, Accept and Decline, 30 seconds. On Android the call also covers the lock screen when the app is closed. A missed call leaves a notification and a chat entry with "Call back".
+- **One request per pair:** `requestPairs/{uidA_uidB}` holds the open request between two students, and the rules refuse a second one in either direction until it is declined or cancelled.
 - **Account deletion:** after re-authentication the app removes photos, the public profile, the private record, the block list and the sign-in, and closes pending requests and upcoming sessions. Shared history (messages, answered requests, past sessions, ratings) is kept without a profile.
 - **Routes:** `/`, `/login`, `/verify-email`, `/home`, `/search`, `/student-detail`, `/my-profile`, `/match`, `/chat`, `/request`, `/swap-requests`, `/schedule`, `/messages`, `/rating`, `/edit-profile`, `/add-skill`, `/admin`, `/account`, `/privacy`, `/terms`.
 
@@ -123,12 +125,12 @@ The app's Firebase project configuration is present for `skill-swap-89bf0`. Befo
 8. Set a support address that you control in `lib/config/app_info.dart` and in `web/privacy.html`, `web/terms.html` and `web/delete-account.html`.
 9. Deploy the web app with `flutter clean`, `flutter pub get`, `flutter build web --release` and then `firebase deploy --only hosting`. The store listing can link to `/privacy` and `/delete-account`.
 
-**Notifications (needs the Blaze plan):**
+**Notifications while the app is closed (free, no card):**
 
-```bash
-cd functions && npm ci && npm test && cd ..
-firebase deploy --only functions
-```
+1. Firebase Console > Project settings > Service accounts > Generate new private key. Keep this file private, outside the project folder.
+2. In `push/`: `npx wrangler login` (creates or opens a free Cloudflare account), then `npx wrangler deploy`. It prints the address of the Worker.
+3. `npx wrangler secret put FIREBASE_SERVICE_ACCOUNT < path/to/key.json`, then delete the key file.
+4. Put the address in `web/push.json`, build the website and deploy hosting. Installed apps pick it up by themselves.
 
 - Web also needs a Web Push key: Firebase Console > Project settings > Cloud Messaging, then build with `--dart-define=FCM_VAPID_KEY=...`.
 - iOS needs an APNs key uploaded to Firebase and the Push Notifications capability added in Xcode.

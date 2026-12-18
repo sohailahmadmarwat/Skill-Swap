@@ -284,13 +284,13 @@ void main() {
 
     service.incoming.add(const []);
     await pumpUi(tester);
-    expect(find.text('You have no incoming requests yet.'), findsOneWidget);
+    expect(find.text('No requests yet'), findsOneWidget);
 
     await tester.tap(find.text('Outgoing'));
     await pumpUi(tester);
     service.outgoing.add(const []);
     await pumpUi(tester);
-    expect(find.text('You have not sent any requests yet.'), findsOneWidget);
+    expect(find.text('No requests yet'), findsOneWidget);
   });
 
   testWidgets('shows incoming sender profile, request details, and statuses', (
@@ -672,6 +672,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('confirmDialogConfirm')));
     await pumpUi(tester);
     expect(service.withdrawnRequestIds, ['mine']);
-    expect(find.text('Request withdrawn.'), findsOneWidget);
+    expect(find.text('Request cancelled.'), findsOneWidget);
   });
 }

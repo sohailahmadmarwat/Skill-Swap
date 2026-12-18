@@ -17,7 +17,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         openSchedule = savedInstanceState == null && isReminder(intent)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        // Channel IDs used by functions/notifications.js. Users can silence
+        // Channel IDs used by push/src/notifications.js. Users can silence
         // each one in the system settings.
         getSystemService(NotificationManager::class.java).createNotificationChannels(
             listOf(
@@ -57,6 +57,21 @@ class MainActivity : FlutterActivity() {
                     ScreenShareService.stop(this)
                     result.success(null)
                 }
+                "startRinging" -> {
+                    Ringer.start(this)
+                    result.success(null)
+                }
+                "stopRinging" -> {
+                    Ringer.stop()
+                    result.success(null)
+                }
+                "showOverLock" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        setShowWhenLocked(call.arguments as Boolean)
+                        setTurnScreenOn(call.arguments as Boolean)
+                    }
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -66,6 +81,11 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (isReminder(intent)) device?.invokeMethod("openSchedule", null)
+    }
+
+    override fun onDestroy() {
+        Ringer.stop()
+        super.onDestroy()
     }
 
     private fun isReminder(intent: Intent?) =

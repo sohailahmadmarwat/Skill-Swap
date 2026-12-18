@@ -3,11 +3,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/user_session.dart';
+import '../services/app_activity.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
-import 'activity_listener.dart';
+import 'count_badge.dart';
 import 'help_center.dart';
+import 'how_it_works.dart';
 import 'user_avatar.dart';
 
 // Screen 13 in Mockup: Navigation Drawer / Sidebar
@@ -57,7 +59,8 @@ class _AppDrawerState extends State<AppDrawer> {
     builder: (context, _) => _buildDrawer(context),
   );
 
-  static String? _count(int value) => value == 0 ? null : '$value new';
+  static String? _count(int value) =>
+      value == 0 ? null : '${CountBadge.label(value)} new';
 
   Widget _buildDrawer(BuildContext context) {
     return Drawer(
@@ -74,13 +77,7 @@ class _AppDrawerState extends State<AppDrawer> {
               },
               child: Container(
                 padding: const EdgeInsets.fromLTRB(20, 36, 20, 14),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF261D52), AppColors.surface],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
+                decoration: const BoxDecoration(color: AppColors.surface),
                 child: Row(
                   children: [
                     // User Avatar with dynamic first letter fallback for logged-in user
@@ -88,7 +85,6 @@ class _AppDrawerState extends State<AppDrawer> {
                       name: UserSession.currentUser.name,
                       image: UserSession.currentUser.image,
                       radius: 28,
-                      showGlow: true,
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -107,9 +103,7 @@ class _AppDrawerState extends State<AppDrawer> {
                           Text(
                             UserSession.currentUser.department,
                             style: TextStyle(
-                              color: AppColors.accentCyan.withValues(
-                                alpha: 0.9,
-                              ),
+                              color: AppColors.accent.withValues(alpha: 0.9),
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                             ),
@@ -119,7 +113,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     ),
                     const Icon(
                       Icons.chevron_right,
-                      color: AppColors.textMuted,
+                      color: AppColors.textSecondary,
                       size: 20,
                     ),
                   ],
@@ -127,7 +121,7 @@ class _AppDrawerState extends State<AppDrawer> {
               ),
             ),
           ),
-          const Divider(color: AppColors.cardBorder, height: 1),
+          const Divider(color: AppColors.border, height: 1),
 
           // Menu List of ListTiles
           Expanded(
@@ -181,6 +175,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   context: context,
                   icon: Icons.chat_bubble_outline,
                   title: 'Messages',
+                  badge: _count(AppActivity.instance.unreadMessages),
                   isSelected: currentRoute == '/messages',
                   onTap: () {
                     Navigator.pop(context);
@@ -230,6 +225,16 @@ class _AppDrawerState extends State<AppDrawer> {
                   },
                 ),
                 _buildDrawerItem(
+                  key: const ValueKey('howItWorksItem'),
+                  context: context,
+                  icon: Icons.lightbulb_outline_rounded,
+                  title: 'How SkillSwap Works',
+                  onTap: () {
+                    Navigator.pop(context);
+                    showHowItWorks(context);
+                  },
+                ),
+                _buildDrawerItem(
                   context: context,
                   icon: Icons.help_outline,
                   title: 'Help & Support',
@@ -240,7 +245,7 @@ class _AppDrawerState extends State<AppDrawer> {
                 ),
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Divider(color: AppColors.cardBorder),
+                  child: Divider(color: AppColors.border),
                 ),
                 _buildDrawerItem(
                   context: context,
@@ -258,13 +263,7 @@ class _AppDrawerState extends State<AppDrawer> {
           // Footer with mountain landscape aesthetic and slogan
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.surface, const Color(0xFF1D1B42)],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
+            decoration: BoxDecoration(color: AppColors.surface),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -272,7 +271,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   children: [
                     const Icon(
                       Icons.terrain,
-                      color: AppColors.primaryLight,
+                      color: AppColors.primary,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -290,7 +289,7 @@ class _AppDrawerState extends State<AppDrawer> {
                 const Text(
                   'Better Skills,\nBigger Opportunities',
                   style: TextStyle(
-                    color: AppColors.accentCyan,
+                    color: AppColors.accent,
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
                   ),
@@ -323,7 +322,7 @@ class _AppDrawerState extends State<AppDrawer> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.textPrimary,
             ),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Log Out'),
@@ -357,6 +356,7 @@ class _AppDrawerState extends State<AppDrawer> {
 
   // Helper widget function for each Drawer ListTile
   Widget _buildDrawerItem({
+    Key? key,
     required BuildContext context,
     required IconData icon,
     required String title,
@@ -366,10 +366,11 @@ class _AppDrawerState extends State<AppDrawer> {
     required VoidCallback onTap,
   }) {
     final activeColor = isDestructive
-        ? AppColors.accentPink
-        : (isSelected ? AppColors.accentCyan : AppColors.textSecondary);
+        ? AppColors.error
+        : (isSelected ? AppColors.accent : AppColors.textSecondary);
 
     return Container(
+      key: key,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       decoration: BoxDecoration(
         color: isSelected
@@ -388,7 +389,7 @@ class _AppDrawerState extends State<AppDrawer> {
         title: Text(
           title,
           style: TextStyle(
-            color: isDestructive ? AppColors.accentPink : AppColors.textPrimary,
+            color: isDestructive ? AppColors.error : AppColors.textPrimary,
             fontSize: 15,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           ),
@@ -397,13 +398,13 @@ class _AppDrawerState extends State<AppDrawer> {
             ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
+                  color: AppColors.primary,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   badge,
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                   ),

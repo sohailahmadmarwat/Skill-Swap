@@ -1,82 +1,37 @@
 import 'package:flutter/material.dart';
 
-// AppColors: Centralized color constants defining our futuristic dark neon palette.
-// Dart Classes & static const properties.
+/// The whole palette. [buildAppTheme] turns it into the app's ThemeData; screens
+/// use these names only where a widget needs a colour of its own.
 class AppColors {
-  // Deep space dark background colors
-  static const Color background = Color(0xFF0B0B1E);
-  static const Color surface = Color(0xFF13132B);
-  static const Color cardBg = Color(0xFF181738);
-  static const Color cardBorder = Color(0xFF3E3B7A);
+  static const Color background = Color(0xFF0E1A1F);
+  static const Color surface = Color(0xFF16262D);
+  static const Color border = Color(0xFF2C4049);
 
-  // Vibrant neon brand gradients & primary colors
-  static const Color primary = Color(0xFF6C5CE7);
-  static const Color primaryLight = Color(0xFF8A2BE2);
-  static const Color secondary = Color(0xFF5352ED);
-  static const Color accentCyan = Color(0xFF00D2D3);
-  static const Color accentPink = Color(0xFFFF477E);
-  static const Color accentGold = Color(0xFFFFC048);
+  /// Buttons and icons. As text on the dark background it would be only
+  /// about 3:1, so links and selected labels use [accent].
+  static const Color primary = Color(0xFF277A70);
+  static const Color sentBubble = Color(0xFF1F5C55);
 
-  // Destructive actions (Log out, Block, Cancel session). Filled with white
-  // text this is ~5.6:1, unlike Colors.redAccent (~3.4:1) which fails WCAG AA.
-  static const Color danger = Color(0xFFC62828);
+  /// Links, the active tab and anything pending.
+  static const Color accent = Color(0xFFD9B382);
 
-  // Text & neutral colors (WCAG AA high-contrast on dark backgrounds)
-  static const Color textPrimary = Colors.white;
-  static const Color textSecondary = Color(0xFFC8CBE6);
-  static const Color textMuted = Color(0xFF9FA4C8);
+  static const Color textPrimary = Color(0xFFF2F4F3);
+  static const Color textSecondary = Color(0xFFA7B8B9);
 
-  // Neon gradient used for primary CTAs and active states
-  static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF6C5CE7), Color(0xFF8A2BE2)],
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
+  /// Error text and icons.
+  static const Color error = Color(0xFFE39A8F);
+
+  /// Filled buttons that remove something, such as Block or Log out.
+  static const Color danger = Color(0xFF9E4238);
+
+  static const double cardRadius = 16;
+
+  static BoxDecoration card({
+    double radius = cardRadius,
+    Color borderColor = border,
+  }) => BoxDecoration(
+    color: surface,
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(color: borderColor),
   );
-
-  // Subtle dark gradient for card surfaces
-  static const LinearGradient cardGradient = LinearGradient(
-    colors: [Color(0x33302B63), Color(0x1F24243E)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  // Banner gradient for the featured "Exchange Skills Not Money" card
-  static const LinearGradient bannerGradient = LinearGradient(
-    colors: [Color(0xFF4834D4), Color(0xFF686DE0)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  // Glassmorphic box decoration helper
-  static BoxDecoration glassBoxDecoration({
-    double radius = 16,
-    Color? borderColor,
-    Color? fillColor,
-  }) {
-    return BoxDecoration(
-      color: fillColor,
-      gradient: fillColor == null
-          ? LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withValues(alpha: 0.10),
-                const Color(0xFF6C5CE7).withValues(alpha: 0.08),
-              ],
-            )
-          : null,
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(
-        color: borderColor ?? const Color(0xFF7C6CFF).withValues(alpha: 0.55),
-        width: 1.2,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0xFF6C5CE7).withValues(alpha: 0.25),
-          blurRadius: 14,
-          spreadRadius: 0.5,
-        ),
-      ],
-    );
-  }
 }

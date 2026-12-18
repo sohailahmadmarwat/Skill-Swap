@@ -1,0 +1,46 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:skill_swap/services/call_controller.dart';
+
+void main() {
+  test('video starts sharp, whatever the codec', () {
+    const sdp =
+        'm=video 9 UDP/TLS/RTP/SAVPF 96 98 97\r\n'
+        'a=rtpmap:96 VP8/90000\r\n'
+        'a=rtpmap:98 VP9/90000\r\n'
+        'a=fmtp:98 profile-id=0\r\n'
+        'a=rtpmap:97 rtx/90000\r\n'
+        'a=fmtp:97 apt=96\r\n';
+    expect(
+      startSharp(sdp),
+      'm=video 9 UDP/TLS/RTP/SAVPF 96 98 97\r\n'
+      'a=rtpmap:96 VP8/90000\r\n'
+      'a=fmtp:96 x-google-start-bitrate=1000\r\n'
+      'a=rtpmap:98 VP9/90000\r\n'
+      'a=fmtp:98 profile-id=0;x-google-start-bitrate=1000\r\n'
+      'a=rtpmap:97 rtx/90000\r\n'
+      'a=fmtp:97 apt=96\r\n',
+    );
+    const voice = 'm=audio 9 X 111\r\na=rtpmap:111 opus/48000/2\r\n';
+    expect(startSharp(voice), voice);
+  });
+
+  test('a shared screen gets fewer pictures, not blurred ones', () {
+    ScreenQuality step(num speed, ScreenQuality now) =>
+        ScreenQuality.forSpeed(speed, now);
+    expect(step(5e6, ScreenQuality.full), ScreenQuality.full);
+    expect(step(1e6, ScreenQuality.full), ScreenQuality.medium);
+    expect(step(3e5, ScreenQuality.full), ScreenQuality.slow);
+    // Near a limit it stays where it is.
+    expect(step(1.7e6, ScreenQuality.full), ScreenQuality.full);
+    expect(step(1.7e6, ScreenQuality.medium), ScreenQuality.medium);
+    expect(step(7e5, ScreenQuality.medium), ScreenQuality.medium);
+    expect(step(7e5, ScreenQuality.slow), ScreenQuality.slow);
+  });
+
+  test('text stays readable at every speed, and small screens are not cut', () {
+    for (final quality in ScreenQuality.values) {
+      expect(1080 / quality.scaleFor(1080), greaterThanOrEqualTo(720));
+      expect(quality.scaleFor(600), 1);
+    }
+  });
+}

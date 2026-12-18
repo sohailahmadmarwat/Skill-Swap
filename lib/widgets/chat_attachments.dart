@@ -12,6 +12,7 @@ import '../services/chat_media_service.dart';
 import '../theme/colors.dart';
 import '../utils/friendly_errors.dart';
 import 'chat_video.dart';
+import 'network_photo.dart';
 
 enum _Source { gallery, camera, video, recordVideo, document }
 
@@ -21,13 +22,17 @@ void _showError(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// Asks for a photo, video or document and shows it for confirmation. Returns null
-/// when cancelled.
-Future<OutgoingMedia?> pickChatMedia(BuildContext context) async {
-  final hasCamera =
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+bool get hasCamera =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+/// Asks for a photo, video or document and shows it for confirmation. Returns
+/// null when cancelled. [camera] goes straight to taking a photo.
+Future<OutgoingMedia?> pickChatMedia(
+  BuildContext context, {
+  bool camera = false,
+}) async {
   Widget option(
     BuildContext sheet,
     _Source source,
@@ -36,61 +41,63 @@ Future<OutgoingMedia?> pickChatMedia(BuildContext context) async {
     String? subtitle,
   ]) => ListTile(
     key: ValueKey('attach-${source.name}'),
-    leading: Icon(icon, color: AppColors.accentCyan),
+    leading: Icon(icon, color: AppColors.primary),
     title: Text(title),
     subtitle: subtitle == null ? null : Text(subtitle),
     onTap: () => Navigator.pop(sheet, source),
   );
 
-  final source = await showModalBottomSheet<_Source>(
-    context: context,
-    backgroundColor: AppColors.surface,
-    isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            option(sheet, _Source.gallery, Icons.photo_outlined, 'Photo'),
-            if (hasCamera)
-              option(
-                sheet,
-                _Source.camera,
-                Icons.photo_camera_outlined,
-                'Take a photo',
+  final source = camera
+      ? _Source.camera
+      : await showModalBottomSheet<_Source>(
+          context: context,
+          backgroundColor: AppColors.surface,
+          isScrollControlled: true,
+          builder: (sheet) => SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  option(sheet, _Source.gallery, Icons.photo_outlined, 'Photo'),
+                  if (hasCamera)
+                    option(
+                      sheet,
+                      _Source.camera,
+                      Icons.photo_camera_outlined,
+                      'Take a photo',
+                    ),
+                  option(
+                    sheet,
+                    _Source.video,
+                    Icons.video_library_outlined,
+                    'Video',
+                    'Up to 100 MB',
+                  ),
+                  if (hasCamera)
+                    option(
+                      sheet,
+                      _Source.recordVideo,
+                      Icons.videocam_outlined,
+                      'Record a video',
+                      'Up to 30 seconds',
+                    ),
+                  option(
+                    sheet,
+                    _Source.document,
+                    Icons.description_outlined,
+                    'Document',
+                    'Word, PDF, PowerPoint, Excel or text, up to 10 MB',
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.close_rounded),
+                    title: const Text('Cancel'),
+                    onTap: () => Navigator.pop(sheet),
+                  ),
+                ],
               ),
-            option(
-              sheet,
-              _Source.video,
-              Icons.video_library_outlined,
-              'Video',
-              'Up to 100 MB',
             ),
-            if (hasCamera)
-              option(
-                sheet,
-                _Source.recordVideo,
-                Icons.videocam_outlined,
-                'Record a video',
-                'Up to 30 seconds',
-              ),
-            option(
-              sheet,
-              _Source.document,
-              Icons.description_outlined,
-              'Document',
-              'Word, PDF, PowerPoint, Excel or text, up to 10 MB',
-            ),
-            ListTile(
-              leading: const Icon(Icons.close_rounded),
-              title: const Text('Cancel'),
-              onTap: () => Navigator.pop(sheet),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+          ),
+        );
   if (source == null || !context.mounted) return null;
 
   OutgoingMedia? media;
@@ -295,26 +302,13 @@ class AttachmentView extends StatelessWidget {
   };
 }
 
-class _ImageAttachment extends StatefulWidget {
+class _ImageAttachment extends StatelessWidget {
   const _ImageAttachment(this.attachment, this.media);
 
   final ChatAttachment attachment;
   final ChatMediaService media;
 
-  @override
-  State<_ImageAttachment> createState() => _ImageAttachmentState();
-}
-
-class _ImageAttachmentState extends State<_ImageAttachment> {
-  late Future<Uint8List?> _bytes = widget.media.imageBytes(widget.attachment);
-
-  void _retry() {
-    setState(() {
-      _bytes = widget.media.imageBytes(widget.attachment);
-    });
-  }
-
-  void _open(Uint8List bytes) {
+  void _open(BuildContext context) {
     showDialog<void>(
       context: context,
       useSafeArea: false,
@@ -329,59 +323,98 @@ class _ImageAttachmentState extends State<_ImageAttachment> {
           ),
           title: const Text('Photo'),
         ),
-        body: InteractiveViewer(
-          maxScale: 5,
-          child: Center(
-            child: Image.memory(bytes, semanticLabel: 'Photo, full size'),
-          ),
-        ),
+        body: _FullPhoto(attachment, media),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 220,
-    height: 180,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: FutureBuilder<Uint8List?>(
-        future: _bytes,
-        builder: (context, snapshot) {
-          final bytes = snapshot.data;
-          if (bytes != null) {
-            return Semantics(
-              button: true,
-              label: 'Photo. Open full size',
-              onTap: () => _open(bytes),
-              excludeSemantics: true,
-              child: GestureDetector(
-                onTap: () => _open(bytes),
-                child: Image.memory(bytes, fit: BoxFit.cover),
-              ),
-            );
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: TextButton.icon(
-                onPressed: _retry,
-                icon: const Icon(Icons.refresh, color: Colors.white),
-                label: const Text(
-                  'Photo not loaded. Retry',
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            );
-          }
-          return const Center(
-            child: CircularProgressIndicator(
-              color: Colors.white,
-              semanticsLabel: 'Loading photo',
-            ),
-          );
-        },
+  Widget build(BuildContext context) {
+    final url = media.photoUrl(attachment);
+    return SizedBox(
+      width: 230,
+      height: 190,
+      child: Semantics(
+        button: true,
+        label: 'Photo. Open full size',
+        onTap: () => _open(context),
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: () => _open(context),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: url == null
+                ? _PhotoBytes(attachment, media)
+                : NetworkPhoto(
+                    url,
+                    width: 230,
+                    height: 190,
+                    loading: const Center(child: CircularProgressIndicator()),
+                    // Opening it tries again and explains the problem.
+                    fallback: const Center(
+                      child: Text(
+                        'Photo not loaded. Tap to try again.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
       ),
-    ),
+    );
+  }
+}
+
+class _FullPhoto extends StatelessWidget {
+  const _FullPhoto(this.attachment, this.media);
+
+  final ChatAttachment attachment;
+  final ChatMediaService media;
+
+  @override
+  Widget build(BuildContext context) => InteractiveViewer(
+    maxScale: 5,
+    child: Center(child: _PhotoBytes(attachment, media, fit: BoxFit.contain)),
+  );
+}
+
+/// The photo exactly as it was sent.
+class _PhotoBytes extends StatefulWidget {
+  const _PhotoBytes(this.attachment, this.media, {this.fit = BoxFit.cover});
+
+  final ChatAttachment attachment;
+  final ChatMediaService media;
+  final BoxFit fit;
+
+  @override
+  State<_PhotoBytes> createState() => _PhotoBytesState();
+}
+
+class _PhotoBytesState extends State<_PhotoBytes> {
+  late Future<Uint8List?> _bytes = widget.media.imageBytes(widget.attachment);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: _bytes,
+    builder: (context, snapshot) {
+      final bytes = snapshot.data;
+      if (bytes != null) {
+        return Image.memory(bytes, fit: widget.fit, semanticLabel: 'Photo');
+      }
+      if (snapshot.hasError) {
+        return TextButton.icon(
+          onPressed: () => setState(() {
+            _bytes = widget.media.imageBytes(widget.attachment);
+          }),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Photo not loaded. Retry'),
+        );
+      }
+      return const Center(
+        child: CircularProgressIndicator(semanticsLabel: 'Loading photo'),
+      );
+    },
   );
 }
 
@@ -416,7 +449,7 @@ class _VideoAttachment extends StatelessWidget {
                   remoteVideo(await media.downloadUrl(attachment)),
               failure: Builder(
                 builder: (context) => TextButton.icon(
-                  onPressed: () => _openOutside(context, attachment, media),
+                  onPressed: () => openAttachment(context, attachment, media),
                   icon: const Icon(Icons.open_in_new_rounded),
                   label: const Text('Open in another app'),
                 ),
@@ -447,20 +480,23 @@ class _VideoAttachment extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: () => _open(context),
           child: SizedBox(
-            width: 220,
+            width: 230,
             height: 130,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Icon(
                   Icons.play_circle_outline_rounded,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   size: 52,
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Video · $details',
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 12.5,
+                  ),
                 ),
               ],
             ),
@@ -491,7 +527,17 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
   bool _isPlaying = false;
   bool _loading = false;
 
-  Duration get _length => widget.attachment.duration ?? Duration.zero;
+  /// What the player found. Covers messages saved without a length.
+  Duration _playerLength = Duration.zero;
+
+  Duration get _length {
+    final saved = widget.attachment.duration ?? Duration.zero;
+    final length = saved > Duration.zero ? saved : _playerLength;
+    // Less than a second still reads as one, never as 0:00.
+    return length > Duration.zero && length < const Duration(seconds: 1)
+        ? const Duration(seconds: 1)
+        : length;
+  }
 
   Future<void> _toggle() async {
     if (_loading) return;
@@ -538,6 +584,11 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
         }),
       )
       ..add(
+        player.onDurationChanged.listen((value) {
+          if (mounted) setState(() => _playerLength = value);
+        }),
+      )
+      ..add(
         player.onPositionChanged.listen((value) {
           if (mounted) setState(() => _position = value);
         }),
@@ -577,12 +628,12 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                   ),
                 )
               : Icon(
                   _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   size: 30,
                 ),
         ),
@@ -593,23 +644,28 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
               value: total == 0
                   ? 0
                   : (_position.inMilliseconds / total).clamp(0, 1).toDouble(),
-              color: Colors.white,
-              backgroundColor: Colors.white30,
+              color: AppColors.textPrimary,
+              backgroundColor: AppColors.border,
             ),
           ),
         ),
         const SizedBox(width: 10),
         Text(
-          formatLength(showPosition ? _position : _length),
+          showPosition
+              ? formatLength(_position)
+              : _length > Duration.zero
+              ? formatLength(_length)
+              : 'Voice',
           semanticsLabel: 'Voice message, ${formatLength(_length)}',
-          style: const TextStyle(color: Colors.white, fontSize: 12.5),
+          style: const TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
         ),
       ],
     );
   }
 }
 
-Future<void> _openOutside(
+/// Opens or saves a file with another app.
+Future<void> openAttachment(
   BuildContext context,
   ChatAttachment attachment,
   ChatMediaService media,
@@ -634,7 +690,7 @@ class _FileAttachment extends StatelessWidget {
   final ChatMediaService media;
 
   Future<void> _open(BuildContext context) =>
-      _openOutside(context, attachment, media);
+      openAttachment(context, attachment, media);
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -652,7 +708,7 @@ class _FileAttachment extends StatelessWidget {
           children: [
             const Icon(
               Icons.description_outlined,
-              color: Colors.white,
+              color: AppColors.textPrimary,
               size: 30,
             ),
             const SizedBox(width: 10),
@@ -666,14 +722,17 @@ class _FileAttachment extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontWeight: FontWeight.w600,
                       fontSize: 13.5,
                     ),
                   ),
                   Text(
                     '${attachment.sizeLabel} · Tap to download',
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),

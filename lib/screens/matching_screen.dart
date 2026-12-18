@@ -8,6 +8,7 @@ import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/user_preferences.dart';
 import '../theme/colors.dart';
+import '../widgets/connect_button.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
 
@@ -72,7 +73,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     final service =
         widget.firestoreService ??
         (_firestoreService ??= CloudFirestoreService());
-    return service.watchPublicProfiles();
+    return Stream.fromFuture(service.getAllStudents(refresh: _isRefreshing));
   }
 
   void _subscribeToProfiles() {
@@ -277,21 +278,19 @@ class _MatchingScreenState extends State<MatchingScreen> {
     final matches = _findMatches(user, _requestedStudent(context));
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text(
           'Mutual Matches',
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
         ),
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -320,14 +319,12 @@ class _MatchingScreenState extends State<MatchingScreen> {
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.accentGold.withValues(
-                                  alpha: 0.15,
-                                ),
+                                color: AppColors.accent.withValues(alpha: 0.15),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
                                 Icons.auto_awesome,
-                                color: AppColors.accentGold,
+                                color: AppColors.accent,
                                 size: 28,
                               ),
                             ),
@@ -340,7 +337,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                               style: const TextStyle(
                                 fontSize: 26,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                                color: AppColors.textPrimary,
                                 letterSpacing: 0.5,
                               ),
                             ),
@@ -413,9 +410,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
 
   Widget _buildLoadingNotice() => const Padding(
     padding: EdgeInsets.symmetric(vertical: 36),
-    child: Center(
-      child: CircularProgressIndicator(color: AppColors.accentCyan),
-    ),
+    child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
   );
 
   Widget _buildErrorNotice() => Padding(
@@ -447,7 +442,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
       children: [
         const Icon(
           Icons.people_outline_rounded,
-          color: AppColors.textMuted,
+          color: AppColors.textSecondary,
           size: 44,
         ),
         const SizedBox(height: 12),
@@ -462,7 +457,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
             onPressed: onAction,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.textPrimary,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -503,18 +498,12 @@ class _MatchingScreenState extends State<MatchingScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
+                    color: AppColors.primary,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.5),
-                        blurRadius: 10,
-                      ),
-                    ],
                   ),
                   child: const Icon(
                     Icons.swap_horiz_rounded,
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                     size: 22,
                   ),
                 ),
@@ -530,7 +519,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
-            decoration: AppColors.glassBoxDecoration(radius: 18),
+            decoration: AppColors.card(radius: 18),
             child: Column(
               children: [
                 const Text(
@@ -538,97 +527,29 @@ class _MatchingScreenState extends State<MatchingScreen> {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
                 _buildMatchRow(
                   icon: Icons.check_circle_rounded,
-                  color: AppColors.accentCyan,
+                  color: AppColors.accent,
                   text: 'You can learn: ${match.skillsToLearn.join(', ')}',
                 ),
                 const SizedBox(height: 8),
                 _buildMatchRow(
                   icon: Icons.check_circle_rounded,
-                  color: AppColors.accentPink,
+                  color: AppColors.accent,
                   text: 'You can teach: ${match.skillsToTeach.join(', ')}',
                 ),
               ],
             ),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                    blurRadius: 14,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: ElevatedButton.icon(
-                key: ValueKey('matchingSendRequest-${student.id}'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: () => Navigator.pushNamed(
-                  context,
-                  '/request',
-                  arguments: student,
-                ),
-                icon: const Icon(
-                  Icons.swap_horiz_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                label: const Text(
-                  'Send Swap Request',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0x80161536),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.cardBorder),
-              ),
-              child: ElevatedButton(
-                key: ValueKey('matchingChatDisabled-${student.id}'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  disabledForegroundColor: AppColors.textSecondary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: null,
-                child: const Text(
-                  'Chat after request acceptance',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
+          ConnectButton(
+            key: ValueKey('matchingSendRequest-${student.id}'),
+            student: student,
+            expanded: true,
           ),
           const SizedBox(height: 10),
           SizedBox(
@@ -636,9 +557,9 @@ class _MatchingScreenState extends State<MatchingScreen> {
             height: 48,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xB3161536),
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Color(0x9938E8FF), width: 1.3),
+                backgroundColor: AppColors.surface,
+                foregroundColor: AppColors.textPrimary,
+                side: const BorderSide(color: AppColors.primary, width: 1.3),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -649,7 +570,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                 ),
               ),
             ),
@@ -672,7 +593,6 @@ class _MatchingScreenState extends State<MatchingScreen> {
             name: student.name,
             image: student.image,
             radius: 32,
-            showGlow: true,
             onTap: onTap,
           ),
           const SizedBox(height: 6),
@@ -689,7 +609,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
                     ),
@@ -727,7 +647,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           child: Text(
             text,
             style: const TextStyle(
-              color: Colors.white,
+              color: AppColors.textPrimary,
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),

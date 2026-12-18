@@ -91,6 +91,26 @@ async function openAs(student) {
     viewport: { width: 412, height: 915 },
     permissions: ['camera', 'microphone'],
   });
+  // Lets the test look at what a call really sends and releases.
+  await context.addInitScript(() => {
+    window.calls = [];
+    window.captured = [];
+    const Peer = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends Peer {
+      constructor(...options) {
+        super(...options);
+        window.calls.push(this);
+      }
+    };
+    for (const name of ['getUserMedia', 'getDisplayMedia']) {
+      const capture = navigator.mediaDevices[name].bind(navigator.mediaDevices);
+      navigator.mediaDevices[name] = async (options) => {
+        const stream = await capture(options);
+        window.captured.push(...stream.getTracks());
+        return stream;
+      };
+    }
+  });
   // Firebase's test banner covers the bottom navigation.
   await context.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const style = document.createElement('style');
@@ -230,7 +250,7 @@ try {
   });
 
   await check('Bilal is told live and accepts', async () => {
-    await seen(bilal, /you have a new swap request/i);
+    await seen(bilal, /aisha wants to swap skills with you/i);
     await shot(bilal, '3-alert');
     await press(bilal, /^view$/i);
     await press(bilal, /^accept$/i);
@@ -255,9 +275,14 @@ try {
   });
 
   await check('messages arrive both ways', async () => {
+    await press(bilal, /^back$/i);
     await type(aisha, 'Hello Bilal');
     await press(aisha, /send message/i);
-    await seen(bilal, /hello bilal/i);
+    // Bilal is elsewhere: the chat list shows the message, and the chat opens.
+    await seen(bilal, /aisha: hello bilal/i);
+    await shot(bilal, '4-message-alert');
+    await press(bilal, /^view$/i);
+    await seen(aisha, /^read$|read/i);
     await type(bilal, 'Hi Aisha');
     await press(bilal, /send message/i);
     await seen(aisha, /hi aisha/i);
@@ -340,7 +365,7 @@ try {
     await press(aisha, /record a voice message/i);
     await seen(aisha, /recording 0:0[2-9]/i);
     await shot(aisha, '5-recording');
-    await press(aisha, /^send$/i);
+    await press(aisha, /send voice message/i);
     await press(bilal, /play voice message/i);
     await button(bilal, /pause voice message/i).waitFor();
     await shot(bilal, '6-voice');
@@ -351,7 +376,7 @@ try {
     await press(aisha, /^video call$/i);
     await seen(bilal, /incoming video call/i);
     await shot(bilal, '7-incoming');
-    await press(bilal, /^answer$/i);
+    await press(bilal, /^accept$/i);
     await seen(aisha, /connected/i);
     await seen(bilal, /connected/i);
     for (const student of [aisha, bilal]) {
@@ -369,17 +394,66 @@ try {
       });
       await shot(student, '8-call');
     }
-    await press(aisha, /^end call$/i);
+  });
+
+  const sending = ({ page }) => page.evaluate(async () => {
+    const sender = window.calls.at(-1).getSenders().find((item) => item.track?.kind === 'video');
+    const [encoding] = sender.getParameters().encodings;
+    const stats = [...(await sender.getStats()).values()].find((item) => item.type === 'outbound-rtp');
+    const source = sender.track.getSettings();
+    return {
+      source: `${source.width}x${source.height}`, sent: `${stats.frameWidth}x${stats.frameHeight}`,
+      maxBitrate: encoding.maxBitrate, maxFramerate: encoding.maxFramerate,
+      limit: stats.qualityLimitationReason, fps: stats.framesPerSecond, kbps: Math.round(stats.targetBitrate / 1000),
+    };
+  });
+
+  await check('the camera and a shared screen are sent sharply', async () => {
+    await aisha.page.waitForTimeout(5000);
+    const camera = await sending(aisha);
+    console.log('  camera', JSON.stringify(camera));
+    assert.equal(camera.source, '1280x720');
+    assert.equal(camera.maxBitrate, 2_500_000);
+    await press(aisha, /^share screen$/i);
+    await seen(bilal, /aisha is sharing their screen/i);
+    await aisha.page.waitForTimeout(6000);
+    const screen = await sending(aisha);
+    console.log('  screen', JSON.stringify(screen));
+    assert.ok(screen.maxFramerate <= 15, 'fewer pictures, with more data in each');
+    const shortSide = Math.min(...screen.sent.split('x').map(Number));
+    const captured = Math.min(...screen.source.split('x').map(Number));
+    assert.ok(shortSide >= Math.min(720, captured) - 2, `blurred to ${screen.sent}`);
+    await shot(bilal, '9-screen');
+    await press(aisha, /^stop sharing$/i);
+    await aisha.page.waitForTimeout(1500);
+    assert.equal((await sending(aisha)).maxBitrate, 2_500_000);
+  });
+
+  await check('ending a call stops sound and cameras at once on both sides', async () => {
+    await button(aisha, /^end call$/i).waitFor();
+    await aisha.page.waitForTimeout(1200);
+    const live = ({ page }) => page.evaluate(() =>
+      window.captured.filter((track) => track.readyState === 'live').length +
+      window.calls.filter((call) => call.connectionState !== 'closed').length);
+    // Saving the result hangs, as on a very slow connection.
+    await aisha.page.context().route(/127\.0\.0\.1:8180/, () => {});
+    await button(aisha, /^end call$/i).click();
+    await aisha.page.waitForTimeout(500);
+    assert.equal(await live(aisha), 0, 'the caller still sends');
     await seen(bilal, /call ended/i);
+    await aisha.page.context().unroute(/127\.0\.0\.1:8180/);
+    await bilal.page.waitForTimeout(500);
+    assert.equal(await live(bilal), 0, 'the other side still sends');
   });
 
   await check('controls are named and large enough on every screen', async () => {
     await audit(aisha, 'call ended');
     await press(aisha, /^close$/i);
     await button(aisha, /send a photo, video or document/i).waitFor();
+    await seen(aisha, /^video call/i);
     await audit(aisha, 'chat');
     for (const address of ['/home', '/search', '/match', '/swap-requests', '/schedule',
-      '/messages', '/my-profile', '/edit-profile', '/rating', '/account', '/privacy']) {
+      '/messages', '/notifications', '/my-profile', '/edit-profile', '/rating', '/account', '/privacy']) {
       await visit(aisha, address);
     }
     const visitor = { name: 'Visitor', page: await (await browser.newContext({

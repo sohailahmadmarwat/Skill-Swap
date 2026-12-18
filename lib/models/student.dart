@@ -56,7 +56,7 @@ class Student {
   final String? image;
 
   // Optional custom profile cover photo (Storage path or HTTP(S) URL).
-  // If null or empty, falls back to assets/images/cover.jpg.
+  // If null or empty, falls back to a plain teal cover.
   final String? coverPhoto;
 
   // const constructor with named and required parameters
