@@ -2,17 +2,25 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/chat_attachment.dart';
 import '../models/conversation.dart';
 import '../models/message.dart';
 import '../models/student.dart';
+import '../services/app_activity.dart';
 import '../services/chat_media_service.dart';
 import '../services/cloud_firestore_services.dart';
+import '../services/presence.dart';
 import '../services/voice_recorder.dart';
 import '../theme/colors.dart';
+import '../utils/dates.dart';
 import '../utils/friendly_errors.dart';
+import '../widgets/activity_listener.dart';
 import '../widgets/chat_attachments.dart';
+import '../widgets/chat_bubble.dart';
+import '../widgets/chat_mic_button.dart';
+import '../widgets/emoji_panel.dart' deferred as emoji;
 import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
 import 'call_screen.dart';
@@ -30,6 +38,12 @@ class ChatScreen extends StatefulWidget {
   final CloudFirestoreService? firestoreService;
   final ChatMediaService? mediaService;
   final VoiceRecorder? voiceRecorder;
+
+  /// Messages on their way, oldest first, for each student and chat. They show
+  /// at once, and stay here if the chat is closed before a slow connection
+  /// delivers them.
+  @visibleForTesting
+  static final Map<String, List<ConversationMessage>> unsent = {};
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -49,18 +63,45 @@ class _ChatData {
   final Future<Student?> otherProfile;
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   late final CloudFirestoreService _service =
       widget.firestoreService ?? CloudFirestoreService();
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late Future<_ChatData> _chatFuture;
-  Stream<List<ConversationMessage>>? _messagesStream;
+  final FocusNode _inputFocus = FocusNode();
+
+  // Everything loaded so far, so nothing disappears when new messages push
+  // older ones out of the live part.
+  final Map<String, ConversationMessage> _messages = {};
+  StreamSubscription<List<ConversationMessage>>? _messagesSubscription;
+  bool _messagesLoaded = false;
+  Object? _messagesError;
+  bool _hasOlder = false;
+  bool _loadingOlder = false;
+
+  Conversation? _conversation;
+  StreamSubscription<Conversation?>? _conversationSubscription;
+  ({bool online, DateTime lastSeen})? _presence;
+  StreamSubscription<({bool online, DateTime lastSeen})?>?
+  _presenceSubscription;
+  Timer? _presenceTimer;
+  bool _markingRead = false;
+  bool _visible = false;
+
+  MessageReply? _replyTo;
+  bool _showEmoji = false;
+
+  /// The website downloads the emoji list only when it is first opened.
+  Future<void>? _emojiLoaded;
+  bool _farFromLatest = false;
+
+  late final List<ConversationMessage> _queue = ChatScreen.unsent.putIfAbsent(
+    '${_service.currentUserUid}/${widget.requestId}',
+    () => [],
+  );
   bool _sending = false;
   String? _sendFailure;
-  String? _pendingMessageId;
-  String? _pendingMessageText;
-  String? _lastScrolledMessageId;
 
   late final ChatMediaService _media =
       widget.mediaService ?? ChatMediaService();
@@ -68,6 +109,10 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _recordingTimer;
   DateTime? _recordingSince;
   bool _recorderBusy = false;
+
+  /// True while the microphone is held down, instead of tapped once.
+  bool _holdingMic = false;
+  bool _slideToCancel = false;
 
   /// The attachment being sent, kept after a failure so Retry can resend it.
   OutgoingMedia? _outgoing;
@@ -80,11 +125,46 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScroll);
+    _inputFocus.addListener(() {
+      if (_inputFocus.hasFocus && _showEmoji) {
+        setState(() => _showEmoji = false);
+      }
+    });
     _chatFuture = _loadChat();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Runs again whenever another screen covers this one or goes away.
+    _visible = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_visible) {
+      AppActivity.instance.openChatId = widget.requestId;
+      unawaited(_markRead());
+    } else {
+      _leaveChat();
+    }
+  }
+
+  void _leaveChat() {
+    if (AppActivity.instance.openChatId == widget.requestId) {
+      AppActivity.instance.openChatId = null;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_markRead());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _leaveChat();
+    _stopListening();
+    _presenceTimer?.cancel();
     _recordingTimer?.cancel();
     final recorder = _recorder;
     if (recorder != null) {
@@ -97,6 +177,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _textController.dispose();
     _scrollController.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -106,9 +187,9 @@ class _ChatScreenState extends State<ChatScreen> {
       throw StateError('A swap request ID is required to open a chat.');
     }
 
-    final conversation = await _service.ensureConversationForAcceptedRequest(
-      requestId,
-    );
+    final conversation =
+        AppActivity.instance.conversation(requestId) ??
+        await _service.ensureConversationForAcceptedRequest(requestId);
     final currentUid = _service.currentUserUid;
     if (currentUid == null ||
         !conversation.participantUids.contains(currentUid)) {
@@ -117,7 +198,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final otherUid = conversation.participantUids.firstWhere(
       (uid) => uid != currentUid,
     );
-    _messagesStream = _service.watchMessages(conversation.requestId);
+    if (mounted) {
+      _listen(conversation, otherUid);
+      unawaited(_sendQueue(requestId));
+    }
 
     return _ChatData(
       conversation: conversation,
@@ -127,10 +211,128 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _stopListening() {
+    unawaited(_messagesSubscription?.cancel());
+    unawaited(_conversationSubscription?.cancel());
+    unawaited(_presenceSubscription?.cancel());
+  }
+
+  void _listen(Conversation conversation, String otherUid) {
+    _stopListening();
+    final requestId = conversation.requestId;
+    _conversation = conversation;
+    _messagesSubscription = _service
+        .watchMessages(requestId)
+        .listen(
+          (messages) {
+            if (!mounted) return;
+            setState(() {
+              if (!_messagesLoaded) {
+                _hasOlder =
+                    messages.length == CloudFirestoreService.messagePageSize;
+              }
+              _messagesLoaded = true;
+              _messagesError = null;
+              for (final message in messages) {
+                _messages[message.id] = message;
+              }
+            });
+            unawaited(_markRead());
+          },
+          onError: (Object error) {
+            if (mounted) setState(() => _messagesError = error);
+          },
+        );
+    // Ticks and last seen are extras: the chat works without them.
+    _conversationSubscription = _service.watchConversation(requestId).listen((
+      value,
+    ) {
+      if (!mounted || value == null) return;
+      setState(() => _conversation = value);
+      unawaited(_markRead());
+    }, onError: (Object error) => debugPrint('Read ticks: $error'));
+    _presenceSubscription = _service.watchPresence(otherUid).listen((value) {
+      if (mounted) setState(() => _presence = value);
+    }, onError: (Object error) => debugPrint('Last seen: $error'));
+    _presenceTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _presence != null) setState(() {});
+    });
+  }
+
+  /// Only messages that were on the screen count as read.
+  Future<void> _markRead() async {
+    final conversation = _conversation;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (_markingRead ||
+        conversation == null ||
+        !_visible ||
+        !_messagesLoaded ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
+        conversation.unreadFor(_service.currentUserUid) == 0) {
+      return;
+    }
+    _markingRead = true;
+    try {
+      await _service.markConversationRead(conversation.requestId);
+    } catch (error) {
+      debugPrint('Chat not marked as read: $error');
+    } finally {
+      _markingRead = false;
+    }
+  }
+
+  void _onScroll() {
+    final position = _scrollController.position;
+    if (position.extentAfter < 500) unawaited(_loadOlder());
+    final far = position.pixels > 500;
+    if (far != _farFromLatest) setState(() => _farFromLatest = far);
+  }
+
+  Future<void> _loadOlder() async {
+    final requestId = widget.requestId;
+    if (_loadingOlder || !_hasOlder || requestId == null) return;
+    _loadingOlder = true;
+    try {
+      final older = await _service.getOlderMessages(
+        requestId,
+        _sorted.last.createdAt,
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final message in older) {
+          _messages[message.id] = message;
+        }
+        _hasOlder = older.length == CloudFirestoreService.messagePageSize;
+      });
+    } catch (error) {
+      debugPrint('Older messages not loaded: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                friendlyError(error, action: 'load older messages'),
+              ),
+            ),
+          );
+      }
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// Newest first.
+  List<ConversationMessage> get _sorted => [
+    ..._queue.reversed.where((item) => !_messages.containsKey(item.id)),
+    ..._messages.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+  ];
+
   void _retryChat() {
     setState(() {
-      _messagesStream = null;
-      _lastScrolledMessageId = null;
+      _messagesLoaded = false;
+      _messagesError = null;
       _chatFuture = _loadChat();
     });
   }
@@ -178,7 +380,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _sendMessage(String requestId) async {
     final text = _textController.text.trim();
-    if (_sending || text.isEmpty) return;
+    if (text.isEmpty) return;
     if (text.length > ConversationMessage.maxTextLength) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -188,35 +390,69 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
-    setState(() => _sending = true);
-    try {
-      if (_pendingMessageText != text) {
-        _pendingMessageId = _service.generateMessageId(requestId: requestId);
-        _pendingMessageText = text;
-      }
-
-      await _service.sendMessage(
-        requestId: requestId,
-        messageId: _pendingMessageId!,
-        text: text,
+    _textController.clear();
+    setState(() {
+      _queue.add(
+        ConversationMessage(
+          id: _service.generateMessageId(requestId: requestId),
+          senderUid: _service.currentUserUid!,
+          text: text,
+          createdAt: DateTime.now().toUtc(),
+          replyTo: _replyTo,
+        ),
       );
-      if (!mounted) return;
-      _textController.clear();
-      setState(() {
-        _sendFailure = null;
-        _pendingMessageId = null;
-        _pendingMessageText = null;
-      });
+      _replyTo = null;
+    });
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    await _sendQueue(requestId);
+  }
+
+  /// One at a time, so messages arrive in the order they were written.
+  Future<void> _sendQueue(String requestId) async {
+    if (_sending || _queue.isEmpty) return;
+    setState(() {
+      _sending = true;
+      _sendFailure = null;
+    });
+    try {
+      while (_queue.isNotEmpty) {
+        final message = _queue.first;
+        await _service.sendMessage(
+          requestId: requestId,
+          messageId: message.id,
+          text: message.text,
+          replyTo: message.replyTo,
+        );
+        _queue.remove(message);
+        // Until the live copy arrives with the server's time.
+        _messages.putIfAbsent(message.id, () => message);
+        if (mounted) setState(() {});
+      }
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _sendFailure = _sendError(error));
+      if (mounted) {
+        setState(() => _sendFailure = _sendError(error));
+      } else {
+        appMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'A message was not sent. Open the chat to try again.',
+            ),
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      _sending = false;
+      if (mounted) setState(() {});
     }
   }
 
-  Future<void> _attach(String requestId) async {
-    final media = await pickChatMedia(context);
+  void _discardUnsent() => setState(() {
+    _queue.clear();
+    _sendFailure = null;
+  });
+
+  Future<void> _attach(String requestId, {bool camera = false}) async {
+    final media = await pickChatMedia(context, camera: camera);
     if (media != null && mounted) await _sendMedia(requestId, media);
   }
 
@@ -295,8 +531,15 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final recorder = _recorder ??=
           widget.voiceRecorder ?? DeviceVoiceRecorder();
+      final hold = _holdingMic;
       await recorder.start();
       if (!mounted) return;
+      if (hold && !_holdingMic) {
+        // Let go before recording began, for example to allow the microphone.
+        await recorder.cancel();
+        _hintHold();
+        return;
+      }
       setState(() => _recordingSince = DateTime.now());
       _recordingTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
         if (!mounted) return;
@@ -327,6 +570,43 @@ class _ChatScreenState extends State<ChatScreen> {
   Duration get _recordingLength {
     final since = _recordingSince;
     return since == null ? Duration.zero : DateTime.now().difference(since);
+  }
+
+  void _hintHold() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Hold the microphone to record, let go to send.'),
+        ),
+      );
+  }
+
+  void _holdMic(String requestId) {
+    unawaited(HapticFeedback.mediumImpact());
+    _holdingMic = true;
+    _slideToCancel = false;
+    unawaited(_startRecording(requestId));
+  }
+
+  void _slideMic(double dx) {
+    final cancel = dx < -90;
+    if (cancel != _slideToCancel) setState(() => _slideToCancel = cancel);
+  }
+
+  void _releaseMic(String requestId) {
+    if (!_holdingMic) return;
+    final cancel = _slideToCancel;
+    final tooShort = _recordingLength < const Duration(milliseconds: 700);
+    setState(() {
+      _holdingMic = false;
+      _slideToCancel = false;
+    });
+    // Not started yet: _startRecording sees that the button was let go.
+    if (_recordingSince == null) return;
+    if (tooShort && !cancel) _hintHold();
+    unawaited(_finishRecording(requestId, send: !cancel && !tooShort));
   }
 
   Future<void> _finishRecording(String requestId, {bool send = true}) async {
@@ -360,38 +640,38 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildRecordingBar(String requestId) => Row(
     children: [
-      TextButton.icon(
-        key: const ValueKey('cancelVoiceButton'),
-        onPressed: () => _finishRecording(requestId, send: false),
-        style: TextButton.styleFrom(foregroundColor: AppColors.accentPink),
-        icon: const Icon(Icons.delete_outline_rounded, size: 20),
-        label: const Text('Cancel'),
-      ),
-      Expanded(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.fiber_manual_record_rounded,
-              color: AppColors.accentPink,
-              size: 16,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                'Recording ${formatLength(_recordingLength)}',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ),
-          ],
+      if (_holdingMic)
+        const SizedBox(width: 12, height: 48)
+      else
+        TextButton.icon(
+          key: const ValueKey('cancelVoiceButton'),
+          onPressed: () => _finishRecording(requestId, send: false),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          icon: const Icon(Icons.delete_outline_rounded, size: 20),
+          label: const Text('Cancel'),
         ),
+      const Icon(
+        Icons.fiber_manual_record_rounded,
+        color: AppColors.error,
+        size: 16,
       ),
-      ElevatedButton.icon(
-        key: const ValueKey('sendVoiceButton'),
-        onPressed: () => _finishRecording(requestId),
-        icon: const Icon(Icons.send_rounded, size: 18),
-        label: const Text('Send'),
+      const SizedBox(width: 6),
+      Text(
+        formatLength(_recordingLength),
+        semanticsLabel: 'Recording ${formatLength(_recordingLength)}',
+        style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
       ),
+      if (_holdingMic)
+        Expanded(
+          child: Text(
+            _slideToCancel ? 'Let go to cancel' : '‹ Slide left to cancel',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _slideToCancel ? AppColors.error : AppColors.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+        ),
     ],
   );
 
@@ -410,7 +690,7 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           Icon(
             error == null ? Icons.upload_rounded : Icons.error_outline,
-            color: error == null ? AppColors.accentCyan : AppColors.accentPink,
+            color: error == null ? AppColors.primary : AppColors.error,
             size: 18,
           ),
           const SizedBox(width: 8),
@@ -423,7 +703,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: error == null ? Colors.white : AppColors.accentPink,
+                    color: error == null
+                        ? AppColors.textPrimary
+                        : AppColors.error,
                     fontSize: 12.5,
                   ),
                 ),
@@ -431,7 +713,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(height: 6),
                   LinearProgressIndicator(
                     value: _upload == null ? null : _progress,
-                    color: AppColors.accentCyan,
+                    color: AppColors.accent,
                     semanticsLabel: 'Sending $name',
                   ),
                 ],
@@ -457,38 +739,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _handleDraftChanged(String value) {
-    final text = value.trim();
-    if (_pendingMessageText != null && text != _pendingMessageText) {
-      _pendingMessageId = null;
-      _pendingMessageText = null;
-      _sendFailure = null;
-    }
-    setState(() {});
-  }
-
-  void _keepLatestVisible(List<ConversationMessage> messages) {
-    if (messages.isEmpty) return;
-    final latestId = messages.last.id;
-    if (latestId == _lastScrolledMessageId) return;
-    _lastScrolledMessageId = latestId;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-        );
-      }
-    });
-  }
-
-  String _timeLabel(DateTime value) {
-    final local = value.toLocal();
-    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$hour:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
-  }
+  void _handleDraftChanged(String _) => setState(() {});
 
   Widget _stateMessage({
     required IconData icon,
@@ -501,7 +752,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppColors.textMuted, size: 38),
+            Icon(icon, color: AppColors.textSecondary, size: 38),
             const SizedBox(height: 12),
             Text(
               message,
@@ -529,7 +780,6 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Scaffold(
-            backgroundColor: Colors.transparent,
             appBar: AppBar(title: const Text('Chat unavailable')),
             body: _stateMessage(
               icon: Icons.lock_outline,
@@ -540,15 +790,21 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         if (!snapshot.hasData) {
           return Scaffold(
-            backgroundColor: Colors.transparent,
             appBar: AppBar(title: const Text('Chat')),
             body: const Center(
-              child: CircularProgressIndicator(color: AppColors.accentCyan),
+              child: CircularProgressIndicator(color: AppColors.accent),
             ),
           );
         }
 
-        return _buildChat(snapshot.data!);
+        return PopScope(
+          // Back closes the emoji list first.
+          canPop: !_showEmoji,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) setState(() => _showEmoji = false);
+          },
+          child: _buildChat(snapshot.data!),
+        );
       },
     );
   }
@@ -565,38 +821,65 @@ class _ChatScreenState extends State<ChatScreen> {
                 : 'Loading student...');
 
         return Scaffold(
-          backgroundColor: Colors.transparent,
           appBar: AppBar(
-            backgroundColor: const Color(0xFF131230),
+            backgroundColor: AppColors.surface,
             elevation: 0,
             leading: IconButton(
               tooltip: 'Back',
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
               onPressed: () => Navigator.pop(context),
             ),
             titleSpacing: 0,
-            title: Row(
-              children: [
-                UserAvatar(
-                  name: partnerName,
-                  image: student?.image,
-                  radius: 19,
-                  showGlow: true,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    partnerName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+            title: InkWell(
+              onTap: student == null
+                  ? null
+                  : () => Navigator.pushNamed(
+                      context,
+                      '/student-detail',
+                      arguments: student,
+                    ),
+              child: Row(
+                children: [
+                  const SizedBox(height: 48),
+                  UserAvatar(
+                    name: partnerName,
+                    image: student?.image,
+                    radius: 19,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          partnerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                            height: 1.3,
+                          ),
+                        ),
+                        if (_presence case final presence?)
+                          Text(
+                            Presence.isOnline(presence)
+                                ? 'online'
+                                : lastSeenLabel(presence.lastSeen),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                              height: 1.3,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             actions: student == null
                 ? null
@@ -606,21 +889,15 @@ class _ChatScreenState extends State<ChatScreen> {
                       tooltip: 'Call $partnerName',
                       icon: const Icon(
                         Icons.call_outlined,
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                       ),
-                      onPressed: () => showCallOptions(
-                        context,
-                        requestId: data.conversation.requestId,
-                        peerUid: data.otherUid,
-                        peerName: partnerName,
-                        peerImage: student.image,
-                      ),
+                      onPressed: () => _call(data, student),
                     ),
                     IconButton(
                       tooltip: 'Schedule session',
                       icon: const Icon(
                         Icons.event_available_outlined,
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                       ),
                       onPressed: () => Navigator.pushNamed(
                         context,
@@ -632,7 +909,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       key: const ValueKey('chatMoreMenu'),
                       tooltip: 'More options',
                       color: AppColors.surface,
-                      icon: const Icon(Icons.more_vert, color: Colors.white),
+                      icon: const Icon(
+                        Icons.more_vert,
+                        color: AppColors.textPrimary,
+                      ),
                       onSelected: (action) {
                         switch (action) {
                           case 'rate':
@@ -659,7 +939,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: ListTile(
                             leading: Icon(
                               Icons.star_outline_rounded,
-                              color: AppColors.accentGold,
+                              color: AppColors.accent,
                             ),
                             title: Text('Rate sessions'),
                           ),
@@ -684,8 +964,13 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           body: Column(
             children: [
-              Expanded(child: _buildMessageList(data)),
-              _buildComposer(data.conversation.requestId),
+              Expanded(
+                child: ChatBackground(
+                  child: _buildMessageList(data, partnerName, student),
+                ),
+              ),
+              _buildComposer(data.conversation.requestId, partnerName),
+              if (_showEmoji) _buildEmoji(),
             ],
           ),
         );
@@ -693,135 +978,239 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _buildMessageList(_ChatData data) {
-    final stream = _messagesStream;
-    if (stream == null) {
+  void _call(_ChatData data, Student student) => showCallOptions(
+    context,
+    requestId: data.conversation.requestId,
+    peerUid: data.otherUid,
+    peerName: student.name,
+    peerImage: student.image,
+  );
+
+  Widget _buildMessageList(
+    _ChatData data,
+    String partnerName,
+    Student? student,
+  ) {
+    final error = _messagesError;
+    if (error != null) {
       return _stateMessage(
         icon: Icons.error_outline,
-        message: 'Could not start the message stream.',
+        message: _messageError(error),
         onRetry: _retryChat,
       );
     }
+    if (!_messagesLoaded) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final messages = _sorted;
+    if (messages.isEmpty) {
+      return _stateMessage(
+        icon: Icons.chat_bubble_outline,
+        message: 'No messages yet. Send a message to start the conversation.',
+      );
+    }
 
-    return StreamBuilder<List<ConversationMessage>>(
-      stream: stream,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _stateMessage(
-            icon: Icons.error_outline,
-            message: _messageError(snapshot.error!),
-            onRetry: _retryChat,
-          );
-        }
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.accentCyan),
-          );
-        }
-
-        final messages = snapshot.data ?? const <ConversationMessage>[];
-        if (messages.isEmpty) {
-          return _stateMessage(
-            icon: Icons.chat_bubble_outline,
-            message:
-                'No messages yet. Send a message to start the conversation.',
-          );
-        }
-        _keepLatestVisible(messages);
-
-        return ListView.builder(
+    final readAt = _conversation?.readAt[data.otherUid];
+    return Stack(
+      children: [
+        ListView.builder(
           controller: _scrollController,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          itemCount: messages.length,
+          // Starts at the newest message without having to scroll there.
+          reverse: true,
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+          itemCount: messages.length + (_hasOlder ? 1 : 0),
           itemBuilder: (context, index) {
+            if (index == messages.length) {
+              return const Padding(
+                padding: EdgeInsets.all(12),
+                child: Center(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Loading older messages',
+                    ),
+                  ),
+                ),
+              );
+            }
             final message = messages[index];
+            final previous = index + 1 < messages.length
+                ? messages[index + 1]
+                : null;
             final isMine = message.senderUid == data.currentUid;
-            return _buildMessageBubble(message, isMine);
+            final newDay =
+                previous == null ||
+                !DateUtils.isSameDay(
+                  previous.createdAt.toLocal(),
+                  message.createdAt.toLocal(),
+                );
+            final isRead = readAt != null && !message.createdAt.isAfter(readAt);
+            final bubble = MessageBubble(
+              message: message,
+              isMine: isMine,
+              isRead: isRead,
+              isSending: _queue.contains(message),
+              partnerName: partnerName,
+              media: _media,
+              startsGroup: newDay || previous.senderUid != message.senderUid,
+              onCallBack: student == null ? null : () => _call(data, student),
+            );
+            final side = isMine ? 'sent' : 'received';
+            return Column(
+              key: ValueKey('chat-message-$side-${message.id}'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (newDay) DayChip(message.createdAt),
+                if (message.call != null)
+                  bubble
+                else
+                  SwipeToReply(
+                    onReply: () => _startReply(message),
+                    child: GestureDetector(
+                      onLongPress: () => _showOptions(message, isRead: isRead),
+                      child: bubble,
+                    ),
+                  ),
+              ],
+            );
           },
+        ),
+        if (_farFromLatest)
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: IconButton.filled(
+              tooltip: 'Go to the latest message',
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.border,
+                foregroundColor: AppColors.textPrimary,
+              ),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              onPressed: () => _scrollController.animateTo(
+                0,
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOut,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _startReply(ConversationMessage message) {
+    setState(
+      () => _replyTo = (
+        id: message.id,
+        senderUid: message.senderUid,
+        text: CloudFirestoreService.shortPreview(message.preview),
+      ),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  Future<void> _showOptions(
+    ConversationMessage message, {
+    required bool isRead,
+  }) async {
+    final attachment = message.attachment;
+    final isMine = message.senderUid == _service.currentUserUid;
+    unawaited(HapticFeedback.selectionClick());
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) {
+        Widget option(String value, IconData icon, String title) => ListTile(
+          leading: Icon(icon, color: AppColors.primary),
+          title: Text(title),
+          onTap: () => Navigator.pop(sheet, value),
+        );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              option('reply', Icons.reply_rounded, 'Reply'),
+              if (message.text.isNotEmpty)
+                option('copy', Icons.copy_rounded, 'Copy text'),
+              if (attachment != null)
+                option('open', Icons.download_rounded, 'Open or save'),
+              ListTile(
+                leading: const Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.textSecondary,
+                ),
+                title: Text(
+                  'Sent ${dayLabel(message.createdAt)} at '
+                  '${clockTime(message.createdAt)}',
+                ),
+                subtitle: isMine
+                    ? Text(isRead ? 'Read' : 'Not read yet')
+                    : null,
+              ),
+            ],
+          ),
         );
       },
     );
+    if (!mounted) return;
+    switch (action) {
+      case 'reply':
+        _startReply(message);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: message.text));
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Message copied.')));
+      case 'open':
+        await openAttachment(context, attachment!, _media);
+    }
   }
 
-  Widget _buildMessageBubble(ConversationMessage message, bool isMine) {
-    return Align(
-      key: ValueKey(
-        'chat-message-${isMine ? 'sent' : 'received'}-${message.id}',
-      ),
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.76,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          gradient: isMine ? AppColors.primaryGradient : null,
-          color: isMine ? null : const Color(0xFF1C1B3E),
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(isMine ? 16 : 4),
-            bottomRight: Radius.circular(isMine ? 4 : 16),
-          ),
-          border: Border.all(
-            color: isMine ? Colors.transparent : AppColors.cardBorder,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: isMine
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            if (message.attachment case final attachment?)
-              AttachmentView(
-                key: ValueKey('attachment-${message.id}'),
-                attachment: attachment,
-                media: _media,
-              ),
-            if (message.text.isNotEmpty)
-              Text(
-                message.text,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13.5,
-                  height: 1.35,
-                ),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              _timeLabel(message.createdAt),
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.85),
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _toggleEmoji() {
+    if (_showEmoji) {
+      _inputFocus.requestFocus();
+    } else {
+      _inputFocus.unfocus();
+      setState(() => _showEmoji = true);
+    }
   }
 
-  Widget _buildComposer(String requestId) {
+  Widget _buildEmoji() => SizedBox(
+    height: 270,
+    child: FutureBuilder<void>(
+      future: _emojiLoaded ??= emoji.loadLibrary(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: TextButton(
+              onPressed: () => setState(() => _emojiLoaded = null),
+              child: const Text('Emoji not loaded. Retry'),
+            ),
+          );
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return emoji.EmojiPanel(
+          controller: _textController,
+          onChanged: () => _handleDraftChanged(_textController.text),
+        );
+      },
+    ),
+  );
+
+  Widget _buildComposer(String requestId, String partnerName) {
     final hasText = _textController.text.trim().isNotEmpty;
-    final canSend = !_sending && hasText;
     // One attachment at a time.
     final canAttach = _outgoing == null;
+    final recording = _recordingSince != null;
+    final reply = _replyTo;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF131230),
-        border: Border(top: BorderSide(color: AppColors.cardBorder, width: 1)),
-      ),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+      color: AppColors.background,
       child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -832,7 +1221,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   children: [
                     const Icon(
                       Icons.error_outline,
-                      color: AppColors.accentPink,
+                      color: AppColors.error,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
@@ -840,8 +1229,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Text(
                         _sendFailure!,
                         style: const TextStyle(
-                          color: AppColors.accentPink,
-                          fontSize: 12,
+                          color: AppColors.error,
+                          fontSize: 12.5,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -849,127 +1238,175 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                     TextButton(
                       key: const ValueKey('chatRetrySendButton'),
-                      onPressed: canSend ? () => _sendMessage(requestId) : null,
+                      onPressed: () => _sendQueue(requestId),
                       child: const Text('Retry'),
+                    ),
+                    TextButton(
+                      onPressed: _discardUnsent,
+                      child: const Text('Delete'),
                     ),
                   ],
                 ),
               ),
             if (_outgoing != null) _buildOutgoingStatus(requestId),
-            if (_recordingSince != null)
-              _buildRecordingBar(requestId)
-            else
-              Row(
-                children: [
-                  IconButton(
-                    key: const ValueKey('chatAttachButton'),
-                    tooltip: 'Send a photo, video or document',
-                    onPressed: canAttach ? () => _attach(requestId) : null,
-                    color: AppColors.accentCyan,
-                    icon: const Icon(
-                      Icons.add_circle_outline_rounded,
-                      size: 26,
-                    ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1B1A40),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: TextField(
-                        key: const ValueKey('chatMessageInput'),
-                        controller: _textController,
-                        enabled: !_sending,
-                        maxLength: ConversationMessage.maxTextLength,
-                        buildCounter:
-                            (
-                              context, {
-                              required currentLength,
-                              required isFocused,
-                              maxLength,
-                            }) => null,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                        decoration: const InputDecoration(
-                          hintText: 'Type a message...',
-                          hintStyle: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 13,
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                        ),
-                        onChanged: _handleDraftChanged,
-                        onSubmitted: (_) {
-                          if (canSend) _sendMessage(requestId);
-                        },
+            if (reply != null && !recording)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: QuotedMessage(
+                        reply: reply,
+                        name: reply.senderUid == _service.currentUserUid
+                            ? 'You'
+                            : partnerName,
+                        color: AppColors.surface,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      gradient: canSend ? AppColors.primaryGradient : null,
-                      color: canSend ? null : AppColors.cardBorder,
-                      shape: BoxShape.circle,
-                      boxShadow: canSend
-                          ? [
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: 0.5),
-                                blurRadius: 10,
-                              ),
-                            ]
-                          : null,
+                    IconButton(
+                      key: const ValueKey('cancelReplyButton'),
+                      tooltip: 'Cancel reply',
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => setState(() => _replyTo = null),
                     ),
-                    child: !hasText && !_sending
-                        ? IconButton(
-                            key: const ValueKey('chatVoiceButton'),
-                            tooltip: 'Record a voice message',
-                            onPressed: canAttach
-                                ? () => _startRecording(requestId)
-                                : null,
-                            icon: const Icon(
-                              Icons.mic_none_rounded,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          )
-                        : IconButton(
-                            key: const ValueKey('chatSendButton'),
-                            tooltip: 'Send message',
-                            onPressed: canSend
-                                ? () => _sendMessage(requestId)
-                                : null,
-                            icon: _sending
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.send_rounded,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                          ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: recording
+                        ? _buildRecordingBar(requestId)
+                        : _buildInput(
+                            requestId,
+                            hasText: hasText,
+                            canSend: hasText,
+                            canAttach: canAttach,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                if (recording && !_holdingMic)
+                  _roundButton(
+                    key: const ValueKey('sendVoiceButton'),
+                    tooltip: 'Send voice message',
+                    icon: Icons.send_rounded,
+                    onPressed: () => _finishRecording(requestId),
+                  )
+                else if (hasText)
+                  _roundButton(
+                    key: const ValueKey('chatSendButton'),
+                    tooltip: 'Send message',
+                    icon: Icons.send_rounded,
+                    onPressed: () => _sendMessage(requestId),
+                  )
+                else
+                  ChatMicButton(
+                    key: const ValueKey('chatVoiceButton'),
+                    enabled: canAttach,
+                    holding: _holdingMic,
+                    onTap: () => _startRecording(requestId),
+                    onHold: () => _holdMic(requestId),
+                    onSlide: _slideMic,
+                    onRelease: () => _releaseMic(requestId),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
+
+  Widget _roundButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) => IconButton(
+    key: key,
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      fixedSize: const Size(48, 48),
+      backgroundColor: AppColors.primary,
+      foregroundColor: AppColors.textPrimary,
+      disabledBackgroundColor: AppColors.border,
+    ),
+    icon: Icon(icon, size: 21),
+  );
+
+  Widget _buildInput(
+    String requestId, {
+    required bool hasText,
+    required bool canSend,
+    required bool canAttach,
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      IconButton(
+        key: const ValueKey('chatEmojiButton'),
+        tooltip: _showEmoji ? 'Keyboard' : 'Emoji',
+        onPressed: _toggleEmoji,
+        color: AppColors.textSecondary,
+        icon: Icon(
+          _showEmoji ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined,
+        ),
+      ),
+      Expanded(
+        child: TextField(
+          key: const ValueKey('chatMessageInput'),
+          controller: _textController,
+          focusNode: _inputFocus,
+          minLines: 1,
+          maxLines: 5,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.send,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: ConversationMessage.maxTextLength,
+          buildCounter:
+              (_, {required currentLength, required isFocused, maxLength}) =>
+                  null,
+          style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
+          decoration: const InputDecoration(
+            hintText: 'Message',
+            filled: false,
+            isDense: true,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            contentPadding: EdgeInsets.symmetric(vertical: 14),
+          ),
+          onChanged: _handleDraftChanged,
+          // Keeps the keyboard open for the next message.
+          onEditingComplete: () {},
+          onSubmitted: (_) {
+            if (canSend) unawaited(_sendMessage(requestId));
+          },
+        ),
+      ),
+      IconButton(
+        key: const ValueKey('chatAttachButton'),
+        tooltip: 'Send a photo, video or document',
+        onPressed: canAttach ? () => _attach(requestId) : null,
+        color: AppColors.textSecondary,
+        icon: const Icon(Icons.attach_file_rounded),
+      ),
+      if (hasCamera && !hasText)
+        IconButton(
+          key: const ValueKey('chatCameraButton'),
+          tooltip: 'Take a photo',
+          onPressed: canAttach ? () => _attach(requestId, camera: true) : null,
+          color: AppColors.textSecondary,
+          icon: const Icon(Icons.photo_camera_outlined),
+        ),
+    ],
+  );
 }

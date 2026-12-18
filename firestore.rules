@@ -237,6 +237,48 @@ service cloud.firestore {
         && notBlockedBetween(data.senderUid, data.receiverUid);
     }
 
+    // Two students always share the same record, whoever sends the request.
+    function pairIdOf(first, second) {
+      return first < second ? first + '_' + second : second + '_' + first;
+    }
+
+    // The pair record names the only request that may be open between two
+    // students. Creating a request must claim it in the same write, so double
+    // taps and second devices cannot create a duplicate.
+    function claimsPair(requestId, data) {
+      return getAfter(/databases/$(database)/documents/requestPairs/$(
+          pairIdOf(data.senderUid, data.receiverUid)
+        )).data.requestId == requestId;
+    }
+
+    function validPairClaim(pairId, data) {
+      let claimed = getAfter(
+        /databases/$(database)/documents/swapRequests/$(data.requestId)
+      ).data;
+      return data.keys().hasOnly(['requestId', 'updatedAt'])
+        && data.requestId is string
+        && data.updatedAt == request.time
+        && pairId == pairIdOf(claimed.senderUid, claimed.receiverUid)
+        && request.auth.uid in [claimed.senderUid, claimed.receiverUid]
+        && claimed.status in ['pending', 'accepted'];
+    }
+
+    // Free again once the earlier request was declined or withdrawn.
+    function pairIsFree(requestId) {
+      let path = /databases/$(database)/documents/swapRequests/$(requestId);
+      return !exists(path) || get(path).data.status == 'rejected';
+    }
+
+    function areConnected(first, second) {
+      let pair = /databases/$(database)/documents/requestPairs/$(
+        pairIdOf(first, second)
+      );
+      return exists(pair)
+        && get(/databases/$(database)/documents/swapRequests/$(
+          get(pair).data.requestId
+        )).data.status == 'accepted';
+    }
+
     function isAcceptedRequestParticipant(requestId) {
       let requestPath =
         /databases/$(database)/documents/swapRequests/$(requestId);
@@ -319,10 +361,90 @@ service cloud.firestore {
         );
     }
 
-    // A message has text, an attachment, or both.
+    function validReply(reply) {
+      return reply is map
+        && reply.keys().hasAll(['id', 'senderUid', 'text'])
+        && reply.keys().hasOnly(['id', 'senderUid', 'text'])
+        && reply.id is string
+        && reply.id.size() <= 128
+        && reply.senderUid is string
+        && reply.senderUid.size() <= 128
+        && reply.text is string
+        && reply.text.size() <= 200;
+    }
+
+    // A finished call leaves one entry in the chat. It is written together with
+    // the end of the call, by whichever phone ended it.
+    function validCallMessage(requestId, messageId, data) {
+      let path = /databases/$(database)/documents/calls/$(data.call.id);
+      let before = get(path).data;
+      return data.call is map
+        && data.call.keys().hasOnly(['id', 'video', 'status', 'seconds'])
+        && messageId == 'call_' + data.call.id
+        && data.text == ''
+        && !data.keys().hasAny(['attachment', 'replyTo'])
+        && before.status in ['ringing', 'active']
+        && before.requestId == requestId
+        && data.senderUid == before.callerUid
+        && data.call.video == before.video
+        && data.call.status in ['ended', 'declined', 'missed']
+        && getAfter(path).data.status == data.call.status
+        && data.call.seconds is int
+        && data.call.seconds >= 0;
+    }
+
+    function conversationTotals(data) {
+      return data.get('unread', {});
+    }
+
+    // Sent with a message: the preview and the other student's unread count.
+    function validNewMessageSummary(requestId) {
+      let next = request.resource.data;
+      let current = resource.data;
+      let path = /databases/$(database)/documents/conversations/$(requestId)/messages/$(next.lastMessage.id);
+      let sender = getAfter(path).data.senderUid;
+      let receiver = current.participantUids[0] == sender
+        ? current.participantUids[1]
+        : current.participantUids[0];
+      return next.diff(current).affectedKeys().hasOnly([
+          'lastMessage', 'unread', 'updatedAt'
+        ])
+        && !exists(path)
+        && next.lastMessage.keys().hasOnly(['id', 'senderUid', 'text', 'call'])
+        && next.lastMessage.senderUid == sender
+        && next.lastMessage.text is string
+        && next.lastMessage.text.size() <= 200
+        && next.updatedAt == request.time
+        && next.unread.diff(conversationTotals(current)).affectedKeys()
+          .hasOnly([receiver])
+        && (next.unread.get(receiver, 0)
+          - conversationTotals(current).get(receiver, 0)) in [0, 1];
+    }
+
+    // Opening a chat clears only your own count.
+    function validReadReceipt() {
+      let next = request.resource.data;
+      let current = resource.data;
+      let uid = request.auth.uid;
+      return next.diff(current).affectedKeys().hasOnly(['unread', 'readAt'])
+        && next.unread.diff(conversationTotals(current)).affectedKeys()
+          .hasOnly([uid])
+        && next.unread[uid] == 0
+        && next.readAt.diff(current.get('readAt', {})).affectedKeys()
+          .hasOnly([uid])
+        && next.readAt[uid] == request.time;
+    }
+
+    // A message has text, an attachment, or both. A call entry has neither.
     function validConversationMessage(requestId, messageId, data) {
       return data.keys().hasAll(['senderUid', 'text', 'createdAt'])
-        && data.keys().hasOnly(['senderUid', 'text', 'createdAt', 'attachment'])
+        && data.keys().hasOnly([
+          'senderUid', 'text', 'createdAt', 'attachment', 'replyTo', 'call'
+        ])
+        && (
+          !data.keys().hasAny(['replyTo'])
+          || validReply(data.replyTo)
+        )
         && (
           !data.keys().hasAny(['attachment'])
           || validAttachment(requestId, messageId, data.attachment)
@@ -334,7 +456,7 @@ service cloud.firestore {
         && data.text.size() <= 2000
         && (
           data.text.matches('^\\S([\\s\\S]*\\S)?$')
-          || (data.text == '' && data.keys().hasAny(['attachment']))
+          || (data.text == '' && data.keys().hasAny(['attachment', 'call']))
         )
         && data.createdAt is timestamp
         && data.createdAt == request.time;
@@ -619,7 +741,12 @@ service cloud.firestore {
               || (
                 next.status == 'missed'
                 && current.status == 'ringing'
-                && request.auth.uid == current.callerUid
+                && (
+                  request.auth.uid == current.callerUid
+                  // The caller's app may have closed before it could say so.
+                  || request.time
+                    >= current.createdAt + duration.value(30, 's')
+                )
               )
             )
           )
@@ -655,9 +782,39 @@ service cloud.firestore {
       }
     }
 
+    match /requestPairs/{pairId} {
+      allow get: if verifiedStudent()
+        && request.auth.uid in pairId.split('_');
+      allow create: if signedIn()
+        && validPairClaim(pairId, request.resource.data);
+      allow update: if signedIn()
+        && validPairClaim(pairId, request.resource.data)
+        && pairIsFree(resource.data.requestId);
+      allow list, delete: if false;
+    }
+
+    // Online and last seen, shown only to connected students.
+    match /presence/{uid} {
+      allow get: if verifiedStudent()
+        && (
+          request.auth.uid == uid
+          || (
+            areConnected(request.auth.uid, uid)
+            && notBlockedBetween(request.auth.uid, uid)
+          )
+        );
+      allow create, update: if owns(uid)
+        && request.resource.data.keys().hasOnly(['online', 'lastSeen'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeen == request.time;
+      allow delete: if verifiedStudent() && request.auth.uid == uid;
+      allow list: if false;
+    }
+
     match /swapRequests/{requestId} {
       allow create: if signedIn()
-        && validSwapRequestCreate(request.resource.data);
+        && validSwapRequestCreate(request.resource.data)
+        && claimsPair(requestId, request.resource.data);
 
       allow get, list: if isAdmin()
         || (
@@ -715,7 +872,13 @@ service cloud.firestore {
         requestId,
         request.resource.data
       );
-      allow update, delete: if verifiedStudent() && false;
+      allow update: if verifiedStudent()
+        && request.auth.uid in resource.data.participantUids
+        && (
+          validReadReceipt()
+          || (isNotSuspended() && validNewMessageSummary(requestId))
+        );
+      allow delete: if false;
 
       match /messages/{messageId} {
         allow get, list: if verifiedStudent()
@@ -728,7 +891,15 @@ service cloud.firestore {
             messageId,
             request.resource.data
           )
-          && request.resource.data.senderUid == request.auth.uid;
+          && (
+            request.resource.data.keys().hasAny(['call'])
+              ? validCallMessage(
+                  requestId,
+                  messageId,
+                  request.resource.data
+                )
+              : request.resource.data.senderUid == request.auth.uid
+          );
         allow update, delete: if verifiedStudent() && false;
       }
     }

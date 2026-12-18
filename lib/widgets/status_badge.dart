@@ -7,11 +7,11 @@ import '../theme/colors.dart';
 /// depends on colour alone.
 enum AppStatus {
   sending('Sending', Icons.schedule_send_outlined, AppColors.textSecondary),
-  pending('Pending', Icons.hourglass_top_rounded, AppColors.accentGold),
-  accepted('Accepted', Icons.check_circle_outline, AppColors.accentCyan),
-  declined('Declined', Icons.cancel_outlined, AppColors.accentPink),
-  cancelled('Cancelled', Icons.block_outlined, AppColors.textMuted),
-  completed('Completed', Icons.task_alt_rounded, AppColors.accentGold);
+  pending('Pending', Icons.hourglass_top_rounded, AppColors.accent),
+  accepted('Accepted', Icons.check_circle_outline, AppColors.textPrimary),
+  declined('Declined', Icons.cancel_outlined, AppColors.error),
+  cancelled('Cancelled', Icons.block_outlined, AppColors.textSecondary),
+  completed('Completed', Icons.task_alt_rounded, AppColors.textSecondary);
 
   const AppStatus(this.label, this.icon, this.color);
 

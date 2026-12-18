@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import '../theme/colors.dart';
 
 /// Runs [initialize] before showing [child]. If it fails, the user sees a
@@ -35,7 +36,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
       if (done && !snapshot.hasError) return widget.child;
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: ThemeData.dark(),
+        theme: buildAppTheme(),
         // Not `home`: that adds a navigator, which would reset the web address
         // before the app has read which screen to open.
         builder: (context, _) => Scaffold(
@@ -43,7 +44,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
           body: Center(
             child: !done
                 ? const CircularProgressIndicator(
-                    color: AppColors.accentCyan,
+                    color: AppColors.accent,
                     semanticsLabel: 'Starting SkillSwap',
                   )
                 : Padding(

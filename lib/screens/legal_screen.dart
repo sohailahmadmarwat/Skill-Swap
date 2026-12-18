@@ -131,7 +131,7 @@ class LegalScreen extends StatelessWidget {
             child: Text(
               section.title,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
               ),

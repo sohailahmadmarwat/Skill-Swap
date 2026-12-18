@@ -7,13 +7,10 @@ import '../models/user_session.dart';
 import '../services/cloud_firestore_services.dart';
 import '../services/user_preferences.dart';
 import '../theme/colors.dart';
-import '../widgets/user_avatar.dart';
-import '../utils/skill_names.dart';
+import '../utils/student_search.dart';
+import '../widgets/app_bottom_nav.dart';
+import '../widgets/student_card.dart';
 
-// Screen 4: Search & Explore Screen (3 of 5 Fully Functional Screens)
-// Demonstrates: StatefulWidget, setState, ListView.builder, Sets, Maps,
-// TextField with live search, Row, Column, Container, UserAvatar fallback,
-// BottomNavigationBar, and Navigation.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -34,6 +31,7 @@ class _SearchScreenState extends State<SearchScreen> {
   StreamSubscription<List<Student>>? _profilesSubscription;
   Completer<void>? _refreshCompleter;
   CloudFirestoreService? _firestoreService;
+  Timer? _searchTimer;
   String _query = '';
   String _selectedCategory = 'All';
   bool _isLoading = true;
@@ -56,6 +54,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _prefs.removeListener(_onPreferencesChanged);
     unawaited(_profilesSubscription?.cancel());
     _searchController.dispose();
@@ -77,16 +76,18 @@ class _SearchScreenState extends State<SearchScreen> {
   bool get _hasActiveFilter => _query.isNotEmpty || _selectedCategory != 'All';
 
   void _applySearch(String query, {String? category}) {
+    _searchTimer?.cancel();
     _searchController.text = query;
     _searchController.selection = TextSelection.collapsed(offset: query.length);
     setState(() {
-      _query = _normalizeSearchText(query);
+      _query = normalizeSearch(query);
       if (category != null) _selectedCategory = category;
     });
     unawaited(_prefs.addRecentSearch(query));
   }
 
   void _clearFilters() {
+    _searchTimer?.cancel();
     _searchController.clear();
     setState(() {
       _query = '';
@@ -146,7 +147,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final service =
         widget.firestoreService ??
         (_firestoreService ??= CloudFirestoreService());
-    return service.watchPublicProfiles();
+    return Stream.fromFuture(service.getAllStudents(refresh: _isRefreshing));
   }
 
   void _subscribeToProfiles() {
@@ -242,19 +243,6 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  String _normalizeSearchText(String value) =>
-      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-
-  List<String> _teachingSkills(Student student) => skillLabelMap([
-    ...student.teachSkills,
-    student.teaches,
-  ], student.teachSkillKeys).values.toList();
-
-  List<String> _learningSkills(Student student) => skillLabelMap([
-    ...student.learnSkills,
-    student.wants,
-  ], student.learnSkillKeys).values.toList();
-
   List<Student> get _otherStudents {
     final currentUid = UserSession.userId;
     final students = _students
@@ -278,12 +266,12 @@ class _SearchScreenState extends State<SearchScreen> {
 
     for (final student in _otherStudents) {
       final skills = <String>{
-        ..._teachingSkills(student),
-        ..._learningSkills(student),
+        ...teachingSkills(student),
+        ...learningSkills(student),
       };
       final normalizedSkills = <String>{};
       for (final skill in skills) {
-        final key = _normalizeSearchText(skill);
+        final key = normalizeSearch(skill);
         if (key.isEmpty || !normalizedSkills.add(key)) continue;
         skillLabels.putIfAbsent(key, () => skill.trim());
         skillCounts.update(key, (count) => count + 1, ifAbsent: () => 1);
@@ -309,7 +297,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ...UserSession.currentUser.learnSkills,
       ..._popularSkills,
     ]) {
-      final key = _normalizeSearchText(skill);
+      final key = normalizeSearch(skill);
       if (key.isEmpty || !seen.add(key)) continue;
       suggestions.add(skill.trim());
     }
@@ -318,27 +306,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   // Filter real profiles by query and the selected teaching-skill category.
   List<Student> get _filteredStudents {
-    final query = _normalizeSearchText(_query);
     return _otherStudents
-        .where((student) {
-          final searchableValues = [
-            student.name,
-            student.department,
-            ..._teachingSkills(student),
-            ..._learningSkills(student),
-          ];
-          final matchesQuery =
-              query.isEmpty ||
-              searchableValues.any(
-                (value) => _normalizeSearchText(value).contains(query),
-              );
-          final matchesCategory =
-              _selectedCategory == 'All' ||
-              _teachingSkills(
-                student,
-              ).any((skill) => categoryOf(skill) == _selectedCategory);
-          return matchesQuery && matchesCategory;
-        })
+        .where(
+          (student) =>
+              matchesSearch(student, _query) &&
+              (_selectedCategory == 'All' ||
+                  teachesCategory(student, _selectedCategory)),
+        )
         .toList(growable: false);
   }
 
@@ -347,7 +321,6 @@ class _SearchScreenState extends State<SearchScreen> {
     final filtered = _filteredStudents;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _refreshProfiles,
@@ -358,54 +331,60 @@ class _SearchScreenState extends State<SearchScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                const Text(
-                  'Explore Students & Skills',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                // While searching, the results come straight after the search bar.
+                if (_query.isEmpty) ...[
+                  const Text(
+                    'Explore Students & Skills',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Search by name, skill, or department, then tap Request to swap.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Find someone by name, skill or category.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                ],
 
                 // Search Input Bar
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0x80161536),
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.cardBorder),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: TextField(
                     key: const ValueKey('student-search-input'),
                     controller: _searchController,
-                    style: const TextStyle(color: Colors.white),
+                    style: const TextStyle(color: AppColors.textPrimary),
                     textInputAction: TextInputAction.search,
-                    onChanged: (val) {
-                      setState(() {
-                        _query = _normalizeSearchText(val);
+                    onChanged: (value) {
+                      _searchTimer?.cancel();
+                      _searchTimer = Timer(searchDelay, () {
+                        if (mounted) {
+                          setState(() => _query = normalizeSearch(value));
+                        }
                       });
                     },
                     onSubmitted: (value) =>
                         unawaited(_prefs.addRecentSearch(value)),
                     decoration: InputDecoration(
                       labelText: 'Search students',
-                      hintText: 'Name, skill or department',
+                      hintText: 'Name, skill or category',
                       filled: false,
                       hintStyle: const TextStyle(
-                        color: AppColors.textMuted,
+                        color: AppColors.textSecondary,
                         fontSize: 13,
                       ),
                       prefixIcon: const Icon(
                         Icons.search,
-                        color: AppColors.accentCyan,
+                        color: AppColors.primary,
                         size: 20,
                       ),
                       suffixIcon: _hasActiveFilter
@@ -417,7 +396,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                   tooltip: 'Save this filter',
                                   icon: const Icon(
                                     Icons.bookmark_add_outlined,
-                                    color: AppColors.accentCyan,
+                                    color: AppColors.primary,
                                     size: 20,
                                   ),
                                   onPressed: _saveCurrentFilter,
@@ -472,17 +451,14 @@ class _SearchScreenState extends State<SearchScreen> {
                             constraints: const BoxConstraints(minWidth: 48),
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             decoration: BoxDecoration(
-                              gradient: isSelected
-                                  ? AppColors.primaryGradient
-                                  : null,
                               color: isSelected
-                                  ? null
-                                  : const Color(0x80161536),
+                                  ? AppColors.primary
+                                  : AppColors.surface,
                               borderRadius: BorderRadius.circular(24),
                               border: Border.all(
                                 color: isSelected
                                     ? Colors.transparent
-                                    : AppColors.cardBorder,
+                                    : AppColors.border,
                               ),
                             ),
                             child: Row(
@@ -491,7 +467,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 if (isSelected) ...[
                                   const Icon(
                                     Icons.check_rounded,
-                                    color: Colors.white,
+                                    color: AppColors.textPrimary,
                                     size: 16,
                                   ),
                                   const SizedBox(width: 4),
@@ -500,7 +476,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                   cat,
                                   style: TextStyle(
                                     color: isSelected
-                                        ? Colors.white
+                                        ? AppColors.textPrimary
                                         : AppColors.textSecondary,
                                     fontWeight: isSelected
                                         ? FontWeight.bold
@@ -519,7 +495,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 const SizedBox(height: 18),
 
                 // Saved filters (one-tap re-apply)
-                if (_prefs.savedFilters.isNotEmpty) ...[
+                if (_query.isEmpty && _prefs.savedFilters.isNotEmpty) ...[
                   _sectionHeader('Saved filters'),
                   Wrap(
                     spacing: 8,
@@ -531,7 +507,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           avatar: const Icon(
                             Icons.bookmark_rounded,
                             size: 16,
-                            color: AppColors.accentCyan,
+                            color: AppColors.primary,
                           ),
                           label: Text(filter.label),
                           onPressed: () => _applySearch(
@@ -577,35 +553,37 @@ class _SearchScreenState extends State<SearchScreen> {
                 ],
 
                 // Suggested skills
-                _sectionHeader('Suggested skills'),
-                if (_suggestedSkills.isEmpty)
-                  const Text(
-                    'Skill suggestions will appear here when profiles are available.',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: _suggestedSkills
-                        .map(
-                          (skill) => ActionChip(
-                            avatar: const Icon(
-                              Icons.lightbulb_outline_rounded,
-                              size: 16,
-                              color: AppColors.accentGold,
+                if (_query.isEmpty) ...[
+                  _sectionHeader('Suggested skills'),
+                  if (_suggestedSkills.isEmpty)
+                    const Text(
+                      'Skill suggestions will appear here when profiles are available.',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: _suggestedSkills
+                          .map(
+                            (skill) => ActionChip(
+                              avatar: const Icon(
+                                Icons.lightbulb_outline_rounded,
+                                size: 16,
+                                color: AppColors.accent,
+                              ),
+                              label: Text(skill),
+                              tooltip: 'Find students who know $skill',
+                              onPressed: () => _applySearch(skill),
                             ),
-                            label: Text(skill),
-                            tooltip: 'Find students who know $skill',
-                            onPressed: () => _applySearch(skill),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                const SizedBox(height: 18),
+                          )
+                          .toList(),
+                    ),
+                  const SizedBox(height: 18),
+                ],
 
                 // Results header with live count (system status)
                 _sectionHeader(
@@ -623,7 +601,13 @@ class _SearchScreenState extends State<SearchScreen> {
                   _buildEmptyState()
                 else if (filtered.isNotEmpty)
                   ...filtered.map(
-                    (student) => _buildStudentSearchTile(student),
+                    (student) => StudentCard(
+                      key: ValueKey('search-result-${student.id}'),
+                      student: student,
+                      onOpen: () => unawaited(
+                        _prefs.addRecentSearch(_searchController.text),
+                      ),
+                    ),
                   ),
                 const SizedBox(height: 20),
               ],
@@ -632,13 +616,8 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ),
       // Bottom Navigation Bar
-      bottomNavigationBar: _buildBottomNav(),
+      bottomNavigationBar: const AppBottomNav(current: 1),
     );
-  }
-
-  void _openStudentProfile(Student student) {
-    unawaited(_prefs.addRecentSearch(_searchController.text));
-    Navigator.pushNamed(context, '/student-detail', arguments: student);
   }
 
   Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
@@ -653,7 +632,7 @@ class _SearchScreenState extends State<SearchScreen> {
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: Colors.white,
+                color: AppColors.textPrimary,
               ),
             ),
           ),
@@ -665,9 +644,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildLoadingNotice() => const Padding(
     padding: EdgeInsets.symmetric(vertical: 36),
-    child: Center(
-      child: CircularProgressIndicator(color: AppColors.accentCyan),
-    ),
+    child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
   );
 
   Widget _buildErrorNotice() => Padding(
@@ -698,15 +675,14 @@ class _SearchScreenState extends State<SearchScreen> {
         children: [
           const Icon(
             Icons.search_off_rounded,
-            color: AppColors.textMuted,
+            color: AppColors.textSecondary,
             size: 48,
           ),
           const SizedBox(height: 12),
           Text(
             noProfiles
                 ? 'No other students have joined yet. Pull down to refresh.'
-                : 'No students match this search. Try a shorter word, '
-                      'another category, or clear the filters.',
+                : 'No students found. Try a shorter word or another category.',
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppColors.textSecondary,
@@ -724,231 +700,6 @@ class _SearchScreenState extends State<SearchScreen> {
             onPressed: _refreshProfiles,
             icon: const Icon(Icons.refresh_rounded),
             label: const Text('Refresh profiles'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Student Card specifically matching Screen 4 layout
-  Widget _buildStudentSearchTile(Student student) {
-    final teachingSkills = _teachingSkills(student);
-    final learningSkills = _learningSkills(student);
-    return GestureDetector(
-      key: ValueKey('search-result-${student.id}'),
-      onTap: () => _openStudentProfile(student),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: AppColors.glassBoxDecoration(radius: 16),
-        child: Row(
-          children: [
-            UserAvatar(
-              name: student.name,
-              image: student.image,
-              radius: 22,
-              showGlow: true,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    student.name,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    student.department,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Teaches: ${teachingSkills.join(', ')}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                  Text(
-                    'Wants to learn: ${learningSkills.join(', ')}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: teachingSkills
-                                .take(2)
-                                .map(
-                                  (skill) => Container(
-                                    margin: const EdgeInsets.only(right: 6),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      skill,
-                                      style: const TextStyle(
-                                        color: AppColors.accentCyan,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.star,
-                        color: AppColors.accentGold,
-                        size: 14,
-                        semanticLabel: 'Rating',
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${student.rating} (${student.reviews})',
-                        style: const TextStyle(
-                          color: AppColors.accentGold,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Semantics(
-              button: true,
-              label: 'Send request to ${student.name}',
-              // The label replaces the button's own semantics, so the action
-              // has to be repeated here for screen readers.
-              onTap: () => _openRequest(student),
-              excludeSemantics: true,
-              child: InkWell(
-                key: ValueKey('search-request-${student.id}'),
-                borderRadius: BorderRadius.circular(24),
-                onTap: () => _openRequest(student),
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.send_rounded, color: Colors.white, size: 16),
-                      SizedBox(width: 4),
-                      Text(
-                        'Request',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _openRequest(Student student) {
-    unawaited(_prefs.addRecentSearch(_searchController.text));
-    Navigator.pushNamed(context, '/request', arguments: student);
-  }
-
-  // Bottom Navigation Bar with Search selected
-  Widget _buildBottomNav() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF100F29),
-        border: Border(top: BorderSide(color: AppColors.cardBorder, width: 1)),
-      ),
-      child: BottomNavigationBar(
-        currentIndex: 1, // Search active
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppColors.primaryLight,
-        unselectedItemColor: AppColors.textMuted,
-        selectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-        ),
-        unselectedLabelStyle: const TextStyle(fontSize: 12),
-        onTap: (index) {
-          if (index == 0) {
-            Navigator.pushReplacementNamed(context, '/home');
-          } else if (index == 2) {
-            Navigator.pushNamed(context, '/messages');
-          } else if (index == 3) {
-            Navigator.pushNamed(context, '/my-profile');
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search_rounded),
-            label: 'Search',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_outline),
-            label: 'Messages',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
           ),
         ],
       ),

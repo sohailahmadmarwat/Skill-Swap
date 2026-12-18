@@ -26,7 +26,7 @@ Future<void> showCallOptions(
             title: Text(
               'Call $peerName?',
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
               ),
@@ -37,17 +37,14 @@ Future<void> showCallOptions(
             key: const ValueKey('videoCallOption'),
             leading: const Icon(
               Icons.videocam_outlined,
-              color: AppColors.accentCyan,
+              color: AppColors.primary,
             ),
             title: const Text('Video call'),
             onTap: () => Navigator.pop(sheetContext, true),
           ),
           ListTile(
             key: const ValueKey('voiceCallOption'),
-            leading: const Icon(
-              Icons.call_outlined,
-              color: AppColors.accentCyan,
-            ),
+            leading: const Icon(Icons.call_outlined, color: AppColors.primary),
             title: const Text('Voice call'),
             onTap: () => Navigator.pop(sheetContext, false),
           ),
@@ -193,9 +190,11 @@ class _CallScreenState extends State<CallScreen> {
           iconSize: 26,
           style: IconButton.styleFrom(
             fixedSize: const Size(60, 60),
-            foregroundColor: active ? AppColors.background : Colors.white,
+            foregroundColor: active
+                ? AppColors.background
+                : AppColors.textPrimary,
             backgroundColor:
-                color ?? (active ? Colors.white : const Color(0xFF2B2954)),
+                color ?? (active ? AppColors.textPrimary : AppColors.border),
           ),
           icon: Icon(icon),
         ),
@@ -204,7 +203,10 @@ class _CallScreenState extends State<CallScreen> {
           child: Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 12.5,
+            ),
           ),
         ),
       ],
@@ -222,9 +224,9 @@ class _CallScreenState extends State<CallScreen> {
       ),
       _control(
         key: const ValueKey('answerCallButton'),
-        label: 'Answer',
+        label: 'Accept',
         icon: _call.video ? Icons.videocam_rounded : Icons.call_rounded,
-        color: const Color(0xFF1B7F3B),
+        color: AppColors.primary,
         onPressed: _call.start,
       ),
     ],
@@ -310,7 +312,6 @@ class _CallScreenState extends State<CallScreen> {
                       name: widget.peerName,
                       image: widget.peerImage,
                       radius: 56,
-                      showGlow: true,
                     ),
                     const SizedBox(height: 20),
                   ],
@@ -330,7 +331,7 @@ class _CallScreenState extends State<CallScreen> {
                           widget.peerName,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                           ),
@@ -344,7 +345,7 @@ class _CallScreenState extends State<CallScreen> {
                             key: const ValueKey('callStatus'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontSize: 15,
                               height: 1.4,
                             ),
@@ -358,7 +359,7 @@ class _CallScreenState extends State<CallScreen> {
                               key: const ValueKey('sharingText'),
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                color: AppColors.accentCyan,
+                                color: AppColors.accent,
                                 height: 1.4,
                               ),
                             ),
@@ -379,7 +380,7 @@ class _CallScreenState extends State<CallScreen> {
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.cardBorder),
+                            border: Border.all(color: AppColors.border),
                           ),
                           child: local,
                         ),

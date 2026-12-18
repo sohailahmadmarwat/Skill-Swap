@@ -104,7 +104,7 @@ class _AccountScreenState extends State<AccountScreen> {
       child: Text(
         text,
         style: const TextStyle(
-          color: Colors.white,
+          color: AppColors.textPrimary,
           fontSize: 16,
           fontWeight: FontWeight.bold,
         ),
@@ -113,8 +113,8 @@ class _AccountScreenState extends State<AccountScreen> {
   );
 
   Widget _legalRow(String title, String route, IconData icon) => ListTile(
-    leading: Icon(icon, color: AppColors.accentCyan),
-    title: Text(title, style: const TextStyle(color: Colors.white)),
+    leading: Icon(icon, color: AppColors.primary),
+    title: Text(title, style: const TextStyle(color: AppColors.textPrimary)),
     trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
     onTap: () => Navigator.pushNamed(context, route),
   );
@@ -133,8 +133,11 @@ class _AccountScreenState extends State<AccountScreen> {
             rating: 0,
           );
       return ListTile(
-        leading: const Icon(Icons.block_rounded, color: AppColors.accentPink),
-        title: Text(student.name, style: const TextStyle(color: Colors.white)),
+        leading: const Icon(Icons.block_rounded, color: AppColors.error),
+        title: Text(
+          student.name,
+          style: const TextStyle(color: AppColors.textPrimary),
+        ),
         trailing: TextButton(
           key: ValueKey('unblock-$uid'),
           onPressed: () => SafetyActions.unblock(this.context, student),
@@ -150,14 +153,13 @@ class _AccountScreenState extends State<AccountScreen> {
     return PopScope(
       canPop: !_deleting,
       child: Scaffold(
-        backgroundColor: Colors.transparent,
         appBar: AppBar(title: const Text('Account & Privacy')),
         body: _deleting
             ? const Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(color: AppColors.accentCyan),
+                    CircularProgressIndicator(color: AppColors.accent),
                     SizedBox(height: 16),
                     Text('Deleting your account... Keep the app open.'),
                   ],
@@ -235,8 +237,8 @@ class _AccountScreenState extends State<AccountScreen> {
                     OutlinedButton.icon(
                       key: const ValueKey('deleteAccountButton'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.accentPink,
-                        side: const BorderSide(color: AppColors.accentPink),
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
                       ),
                       onPressed: _deleteAccount,
                       icon: const Icon(Icons.delete_forever_outlined),
@@ -283,7 +285,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   Widget build(BuildContext context) => AlertDialog(
     icon: const Icon(
       Icons.warning_amber_rounded,
-      color: AppColors.accentPink,
+      color: AppColors.error,
       semanticLabel: 'Warning',
     ),
     title: const Text('Delete your account?'),
@@ -324,7 +326,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         key: const ValueKey('confirmDeleteAccount'),
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.danger,
-          foregroundColor: Colors.white,
+          foregroundColor: AppColors.textPrimary,
         ),
         onPressed: _confirm,
         child: const Text('Delete account'),

@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../services/firebase_storage_service.dart';
 import '../theme/colors.dart';
+import 'network_photo.dart';
 
 class UserAvatar extends StatefulWidget {
   final String name;
   final String? image;
   final double radius;
-  final bool showGlow;
   final VoidCallback? onTap;
 
   const UserAvatar({
@@ -18,7 +18,6 @@ class UserAvatar extends StatefulWidget {
     required this.name,
     this.image,
     this.radius = 24,
-    this.showGlow = false,
     this.onTap,
   });
 
@@ -63,19 +62,11 @@ class _UserAvatarState extends State<UserAvatar> {
     return clean.isNotEmpty ? clean[0].toUpperCase() : '?';
   }
 
-  ImageProvider<Object> _imageProvider(String path) {
-    final uri = Uri.tryParse(path);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
-      return NetworkImage(path);
-    }
-    return AssetImage(path);
-  }
-
   Widget _initial(String initial) {
     return Text(
       initial,
       style: TextStyle(
-        color: Colors.white,
+        color: AppColors.textPrimary,
         fontSize: widget.radius * 0.9,
         fontWeight: FontWeight.bold,
         letterSpacing: 0.5,
@@ -104,14 +95,22 @@ class _UserAvatarState extends State<UserAvatar> {
       );
     }
 
+    final size = widget.radius * 2;
     return ClipOval(
-      child: Image(
-        image: _imageProvider(image),
-        width: widget.radius * 2,
-        height: widget.radius * 2,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _initial(initial),
-      ),
+      child: image.startsWith('http')
+          ? NetworkPhoto(
+              image,
+              width: size,
+              height: size,
+              fallback: Center(child: _initial(initial)),
+            )
+          : Image.asset(
+              image,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _initial(initial),
+            ),
     );
   }
 
@@ -123,19 +122,7 @@ class _UserAvatarState extends State<UserAvatar> {
     final avatar = Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: widget.showGlow
-            ? [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.6),
-                  blurRadius: 10,
-                  spreadRadius: 2,
-                ),
-              ]
-            : null,
-        border: Border.all(
-          color: widget.showGlow ? AppColors.accentCyan : AppColors.cardBorder,
-          width: widget.showGlow ? 2.0 : 1.2,
-        ),
+        border: Border.all(color: AppColors.border, width: 1.2),
       ),
       child: CircleAvatar(
         radius: widget.radius,

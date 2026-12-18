@@ -28,7 +28,11 @@ class FirebaseStorageService {
       _uploadProfileImage(uid, file, objectName: 'cover');
 
   /// Deletes the avatar and cover photo; photos that do not exist are skipped.
+  ///
+  /// Only for Firebase Storage. The app has no right to delete files from
+  /// Cloudinary, and the links disappear together with the profile.
   Future<void> deleteProfileImages(String uid) async {
+    if (Cloudinary.enabled) return;
     for (final name in const ['avatar', 'cover']) {
       try {
         await _storage.ref('profile_photos/$uid/$name').delete();

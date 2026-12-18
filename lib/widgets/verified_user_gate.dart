@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/user_session.dart';
@@ -15,6 +18,11 @@ enum _AccessState {
   error,
 }
 
+/// Protects every signed-in screen.
+///
+/// Someone already verified on this device sees the screen at once, and the
+/// online check happens behind it. Firestore rules refuse a suspended account
+/// on their own, so waiting here would only make navigation slow.
 class VerifiedUserGate extends StatefulWidget {
   const VerifiedUserGate({super.key, required this.child});
 
@@ -25,26 +33,63 @@ class VerifiedUserGate extends StatefulWidget {
 }
 
 class _VerifiedUserGateState extends State<VerifiedUserGate> {
-  late Future<_AccessState> _accessFuture;
+  static const _recheckAfter = Duration(minutes: 5);
+  static String? _checkedUid;
+  static DateTime? _checkedAt;
+
+  /// Shared, so screens further down the stack close as well.
+  static final _blocked = ValueNotifier<(String, _AccessState, String?)?>(null);
+
+  Future<_AccessState>? _accessFuture;
   String? _errorMessage;
-  String? _suspensionReason;
 
   @override
   void initState() {
     super.initState();
-    _accessFuture = _checkAccess();
+    final user = Firebase.apps.isEmpty
+        ? null
+        : FirebaseAuth.instance.currentUser;
+    if (user == null || !user.emailVerified) {
+      _accessFuture = _checkAccess();
+      return;
+    }
+    final checkedAt = _checkedAt;
+    if (_checkedUid != user.uid ||
+        checkedAt == null ||
+        DateTime.now().difference(checkedAt) > _recheckAfter) {
+      unawaited(_recheck(user.uid));
+    }
   }
+
+  Future<void> _recheck(String uid) async {
+    _checkedUid = uid;
+    _checkedAt = DateTime.now();
+    final state = await _checkAccess();
+    if (state == _AccessState.error) {
+      // A slow or missing connection must not lock anyone out.
+      _checkedAt = null;
+    } else if (state == _AccessState.verified) {
+      if (_blocked.value?.$1 == uid) _blocked.value = null;
+    } else {
+      _blocked.value = (uid, state, _suspensionReason);
+    }
+  }
+
+  String? _suspensionReason;
 
   Future<_AccessState> _checkAccess() async {
     try {
       final auth = FirebaseAuth.instance;
       final user = auth.currentUser;
       if (user == null) return _AccessState.signedOut;
+      final wasVerified = user.emailVerified;
       await user.reload();
       final refreshedUser = auth.currentUser;
       if (refreshedUser == null) return _AccessState.signedOut;
       if (refreshedUser.emailVerified) {
-        await refreshedUser.getIdToken(true);
+        // The rules read "verified" from the token, so it must be newer than
+        // the verification itself.
+        if (!wasVerified) await refreshedUser.getIdToken(true);
         final suspension = await CloudFirestoreService()
             .getCurrentUserSuspension();
         if (suspension != null) {
@@ -62,6 +107,13 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
       }
       return _AccessState.unverified;
     } on FirebaseException catch (error) {
+      if (const {
+        'user-disabled',
+        'user-not-found',
+        'user-token-expired',
+      }.contains(error.code)) {
+        return _AccessState.signedOut;
+      }
       _errorMessage = error.code == 'network-request-failed'
           ? 'Check your connection and try again.'
           : 'We could not confirm your sign-in. Please try again.';
@@ -77,39 +129,49 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<_AccessState>(
+  Widget build(BuildContext context) => _accessFuture == null
+      ? ValueListenableBuilder(
+          valueListenable: _blocked,
+          builder: (context, blocked, _) =>
+              blocked == null ||
+                  (FirebaseAuth.instance.currentUser?.uid ?? blocked.$1) !=
+                      blocked.$1
+              ? widget.child
+              : _screenFor(blocked.$2, blocked.$3),
+        )
+      : _waitingForCheck();
+
+  Widget _waitingForCheck() => FutureBuilder<_AccessState>(
     future: _accessFuture,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Center(child: CircularProgressIndicator()),
-        );
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
-      return switch (snapshot.data) {
-        _AccessState.verified => widget.child,
-        _AccessState.suspended => _SuspendedAccountScreen(
-          reason:
-              _suspensionReason ??
-              'Your account has been suspended by an administrator.',
-        ),
-        _AccessState.unverified => const EmailVerificationScreen(),
-        _AccessState.signedOut => const _SignedOutMessage(),
-        _AccessState.googleUnverified => const _SignedOutMessage(
-          message:
-              'This Google account is not verified. Verify it with Google, then sign in again.',
-        ),
-        _AccessState.error => _GateError(
-          message: _errorMessage ?? 'Could not confirm your sign-in.',
-          onRetry: _retry,
-        ),
-        null => _GateError(
-          message: 'Could not confirm your sign-in.',
-          onRetry: _retry,
-        ),
-      };
+      return _screenFor(snapshot.data, _suspensionReason);
     },
   );
+
+  Widget _screenFor(
+    _AccessState? state,
+    String? suspensionReason,
+  ) => switch (state) {
+    _AccessState.verified => widget.child,
+    _AccessState.suspended => _SuspendedAccountScreen(
+      reason:
+          suspensionReason ??
+          'Your account has been suspended by an administrator.',
+    ),
+    _AccessState.unverified => const EmailVerificationScreen(),
+    _AccessState.signedOut => const _SignedOutMessage(),
+    _AccessState.googleUnverified => const _SignedOutMessage(
+      message:
+          'This Google account is not verified. Verify it with Google, then sign in again.',
+    ),
+    _AccessState.error || null => _GateError(
+      message: _errorMessage ?? 'Could not confirm your sign-in.',
+      onRetry: _retry,
+    ),
+  };
 }
 
 class _SignedOutMessage extends StatelessWidget {
@@ -121,7 +183,6 @@ class _SignedOutMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.transparent,
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -131,7 +192,7 @@ class _SignedOutMessage extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, fontSize: 16),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 16),
             ),
             const SizedBox(height: 16),
             ElevatedButton(
@@ -157,7 +218,6 @@ class _GateError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.transparent,
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -185,28 +245,23 @@ class _SuspendedAccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.transparent,
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 420),
           padding: const EdgeInsets.all(24),
-          decoration: AppColors.glassBoxDecoration(radius: 20),
+          decoration: AppColors.card(radius: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.block_rounded,
-                color: Colors.redAccent,
-                size: 52,
-              ),
+              const Icon(Icons.block_rounded, color: AppColors.error, size: 52),
               const SizedBox(height: 14),
               const Text(
                 'Account Suspended',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
                 ),

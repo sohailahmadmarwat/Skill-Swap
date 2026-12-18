@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show debugPrint, defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +10,7 @@ import '../models/user_session.dart';
 import '../utils/skill_names.dart';
 import 'cloud_firestore_services.dart';
 import 'firebase_storage_service.dart';
+import 'presence.dart';
 import 'push_notifications.dart';
 import 'user_preferences.dart';
 
@@ -225,6 +228,15 @@ class FirebaseAuthService {
   Future<Student?> restoreCurrentUser() async {
     final user = await _auth.authStateChanges().first;
     if (user == null) return null;
+    if (user.emailVerified) {
+      // Start from what this device already knows. VerifiedUserGate checks the
+      // account online once the first screen is open.
+      final saved = await _firestore.getSavedProfile(user.uid);
+      if (saved != null) {
+        unawaited(_refreshSession(user));
+        return saved;
+      }
+    }
     final refreshedUser = await _reloadUser(user);
     if (!refreshedUser.emailVerified) {
       if (refreshedUser.providerData.any(
@@ -239,6 +251,18 @@ class FirebaseAuthService {
     return _loadOrCreateProfile(refreshedUser);
   }
 
+  Future<void> _refreshSession(User user) async {
+    try {
+      final profile = await _loadOrCreateProfile(user);
+      if (_auth.currentUser?.uid == user.uid &&
+          UserSession.userId == user.uid) {
+        UserSession.updateProfile(profile);
+      }
+    } catch (error) {
+      debugPrint('Profile not refreshed: $error');
+    }
+  }
+
   Future<void> signOut() async {
     try {
       await PushNotifications.instance.unregisterDevice().timeout(
@@ -248,6 +272,12 @@ class FirebaseAuthService {
       // Being offline must never stop someone from signing out.
       debugPrint('Push token not removed: $error');
     }
+    try {
+      await Presence.instance.stop().timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Last seen not updated: $error');
+    }
+    CloudFirestoreService.clearProfileCache();
     await _auth.signOut();
     UserSession.clear();
   }

@@ -165,6 +165,16 @@ class ChatMediaService {
     );
   }
 
+  /// Where a photo can be shown from at a smaller size, or null in the
+  /// emulator, which has no such service.
+  String? photoUrl(ChatAttachment attachment) => Cloudinary.enabled
+      ? Cloudinary.urlFor(
+          attachment.path,
+          attachment.contentType,
+          attachment.name,
+        )
+      : null;
+
   Future<Uint8List?> imageBytes(ChatAttachment attachment) =>
       _cached(_images, attachment.path, () {
         if (Cloudinary.enabled) {

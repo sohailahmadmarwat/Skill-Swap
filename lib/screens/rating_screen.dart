@@ -199,10 +199,10 @@ class _RatingScreenState extends State<RatingScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: AppColors.cardBg,
+          backgroundColor: AppColors.surface,
           content: Text(
             'Thank you! Your rating has been saved.',
-            style: TextStyle(color: AppColors.accentCyan),
+            style: TextStyle(color: AppColors.accent),
           ),
         ),
       );
@@ -220,21 +220,19 @@ class _RatingScreenState extends State<RatingScreen> {
   Widget build(BuildContext context) {
     final args = _args;
     return Scaffold(
-      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text(
           'Rate Your Session',
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
         ),
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -242,7 +240,7 @@ class _RatingScreenState extends State<RatingScreen> {
           ? _buildNoSessionState()
           : _isLoading
           ? const Center(
-              child: CircularProgressIndicator(color: AppColors.accentCyan),
+              child: CircularProgressIndicator(color: AppColors.accent),
             )
           : _buildRatingBody(args.session),
     );
@@ -255,13 +253,13 @@ class _RatingScreenState extends State<RatingScreen> {
         child: Container(
           constraints: const BoxConstraints(maxWidth: 420),
           padding: const EdgeInsets.all(24),
-          decoration: AppColors.glassBoxDecoration(radius: 20),
+          decoration: AppColors.card(radius: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(
                 Icons.star_outline_rounded,
-                color: AppColors.accentGold,
+                color: AppColors.accent,
                 size: 48,
               ),
               const SizedBox(height: 14),
@@ -269,7 +267,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 'Rate After a Completed Session',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -295,7 +293,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   label: const Text('Go to My Sessions'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.textPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                 ),
@@ -321,13 +319,10 @@ class _RatingScreenState extends State<RatingScreen> {
           constraints: const BoxConstraints(maxWidth: 460),
           child: Column(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Image.asset(
-                  'assets/images/stars.jpg',
-                  height: 120,
-                  fit: BoxFit.cover,
-                ),
+              const Icon(
+                Icons.star_half_rounded,
+                color: AppColors.accent,
+                size: 72,
               ),
               const SizedBox(height: 16),
               Text(
@@ -336,7 +331,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 6),
@@ -359,7 +354,6 @@ class _RatingScreenState extends State<RatingScreen> {
                           name: UserSession.currentUser.name,
                           image: UserSession.currentUser.image,
                           radius: 28,
-                          showGlow: true,
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -367,7 +361,7 @@ class _RatingScreenState extends State<RatingScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -380,12 +374,12 @@ class _RatingScreenState extends State<RatingScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: const BoxDecoration(
-                        color: AppColors.cardBorder,
+                        color: AppColors.border,
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
                         Icons.swap_horiz_rounded,
-                        color: AppColors.accentCyan,
+                        color: AppColors.primary,
                         size: 16,
                       ),
                     ),
@@ -397,7 +391,6 @@ class _RatingScreenState extends State<RatingScreen> {
                           name: peerName,
                           image: _peer?.image,
                           radius: 28,
-                          showGlow: true,
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -405,7 +398,7 @@ class _RatingScreenState extends State<RatingScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -420,12 +413,12 @@ class _RatingScreenState extends State<RatingScreen> {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
-                  decoration: AppColors.glassBoxDecoration(radius: 14),
+                  decoration: AppColors.card(radius: 14),
                   child: const Text(
                     'This session has not finished yet. Come back after the session ends to submit your rating.',
                     key: ValueKey('ratingNotCompletedMessage'),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.accentGold, fontSize: 13),
+                    style: TextStyle(color: AppColors.accent, fontSize: 13),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -453,9 +446,7 @@ class _RatingScreenState extends State<RatingScreen> {
                           isFilled
                               ? Icons.star_rounded
                               : Icons.star_outline_rounded,
-                          color: isFilled
-                              ? AppColors.accentGold
-                              : AppColors.cardBorder,
+                          color: isFilled ? AppColors.accent : AppColors.border,
                           size: 40,
                         ),
                       ),
@@ -471,7 +462,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 key: const ValueKey('ratingLabelText'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  color: AppColors.accentCyan,
+                  color: AppColors.accent,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -480,9 +471,9 @@ class _RatingScreenState extends State<RatingScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0x80161536),
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: TextField(
                   key: const ValueKey('ratingCommentInput'),
@@ -490,18 +481,21 @@ class _RatingScreenState extends State<RatingScreen> {
                   enabled: canEdit,
                   maxLines: 4,
                   maxLength: SessionRating.maxCommentLength,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13,
+                  ),
                   decoration: InputDecoration(
                     hintText: alreadyRated
                         ? 'No written comment was added.'
                         : 'Share optional feedback about what went well...',
                     hintStyle: const TextStyle(
-                      color: AppColors.textMuted,
+                      color: AppColors.textSecondary,
                       fontSize: 13,
                     ),
                     border: InputBorder.none,
                     counterStyle: const TextStyle(
-                      color: AppColors.textMuted,
+                      color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
                   ),
@@ -513,10 +507,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   _errorMessage!,
                   key: const ValueKey('ratingErrorMessage'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.accentPink,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(color: AppColors.error, fontSize: 13),
                 ),
               ],
               const SizedBox(height: 24),
@@ -525,20 +516,20 @@ class _RatingScreenState extends State<RatingScreen> {
                   key: const ValueKey('alreadyRatedBanner'),
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
-                  decoration: AppColors.glassBoxDecoration(radius: 14),
+                  decoration: AppColors.card(radius: 14),
                   child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         Icons.verified_rounded,
-                        color: AppColors.accentCyan,
+                        color: AppColors.primary,
                         size: 20,
                       ),
                       SizedBox(width: 8),
                       Text(
                         'Rating submitted',
                         style: TextStyle(
-                          color: AppColors.accentCyan,
+                          color: AppColors.accent,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -550,26 +541,14 @@ class _RatingScreenState extends State<RatingScreen> {
                   width: double.infinity,
                   height: 52,
                   decoration: BoxDecoration(
-                    gradient: canEdit ? AppColors.primaryGradient : null,
-                    color: canEdit ? null : AppColors.cardBorder,
+                    color: canEdit ? AppColors.primary : AppColors.border,
                     borderRadius: BorderRadius.circular(14),
-                    boxShadow: canEdit
-                        ? [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.4),
-                              blurRadius: 16,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
                   ),
                   child: ElevatedButton(
                     key: const ValueKey('submitRatingButton'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.transparent,
                       disabledBackgroundColor: Colors.transparent,
                       disabledForegroundColor: AppColors.textSecondary,
-                      shadowColor: Colors.transparent,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -581,7 +560,7 @@ class _RatingScreenState extends State<RatingScreen> {
                             height: 22,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           )
                         : Text(
@@ -591,7 +570,7 @@ class _RatingScreenState extends State<RatingScreen> {
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                   ),

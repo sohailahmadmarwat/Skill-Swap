@@ -14,6 +14,7 @@ AppRoute? routeForNotification(Map<String, dynamic> data) {
   final requestId = data['requestId'];
   final id = requestId is String && requestId.isNotEmpty ? requestId : null;
   return switch (data['type']) {
+    'request_answered' when id != null => (name: '/chat', argument: id),
     'request' || 'request_answered' => (name: '/swap-requests', argument: null),
     'message' || 'missed_call' when id != null => (name: '/chat', argument: id),
     'session' => (name: '/schedule', argument: null),

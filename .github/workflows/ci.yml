@@ -34,6 +34,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm ci && npm test
-        working-directory: functions
+      - run: npm test
+        working-directory: push
       - run: npx --yes firebase-tools@15 emulators:exec --project demo-skillswap --only auth,firestore,storage "node tool/firebase_emulator_tests.mjs"

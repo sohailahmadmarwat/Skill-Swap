@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/incoming_calls.dart';
 import '../services/push_notifications.dart';
 import '../theme/colors.dart';
 import '../utils/friendly_errors.dart';
@@ -21,6 +22,9 @@ Future<void> setNotifications(
         PushResult.unavailable =>
           'Notifications are not available on this device.',
       };
+      if (PushNotifications.instance.enabled) {
+        await IncomingCalls.askToShowOverLock();
+      }
     } else {
       await PushNotifications.instance.disable();
       message = 'Notifications are off for this device.';
@@ -42,21 +46,18 @@ class NotificationPrompt extends StatelessWidget {
     key: const ValueKey('notificationPrompt'),
     margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
-    decoration: AppColors.glassBoxDecoration(radius: 16),
+    decoration: AppColors.card(radius: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Row(
           children: [
-            Icon(
-              Icons.notifications_active_outlined,
-              color: AppColors.accentCyan,
-            ),
+            Icon(Icons.notifications_active_outlined, color: AppColors.primary),
             SizedBox(width: 10),
             Expanded(
               child: Text(
                 'Know when someone replies, messages or calls you.',
-                style: TextStyle(color: Colors.white, height: 1.35),
+                style: TextStyle(color: AppColors.textPrimary, height: 1.35),
               ),
             ),
           ],

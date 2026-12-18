@@ -111,7 +111,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                   const Text(
                     'This video could not be played here.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white),
+                    style: TextStyle(color: AppColors.textPrimary),
                   ),
                   TextButton.icon(
                     onPressed: _retry,
@@ -122,7 +122,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                 ],
               )
             : const CircularProgressIndicator(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 semanticsLabel: 'Loading video',
               ),
       );
@@ -160,7 +160,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                           value.isPlaying
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           size: 30,
                         ),
                 ),
@@ -172,7 +172,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                               .clamp(0, length.inMilliseconds)
                               .toDouble(),
                           max: length.inMilliseconds.toDouble(),
-                          activeColor: AppColors.accentCyan,
+                          activeColor: AppColors.accent,
                           semanticFormatterCallback: (position) => formatLength(
                             Duration(milliseconds: position.round()),
                           ),
@@ -188,7 +188,10 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                         ? formatLength(value.position)
                         : '${formatLength(value.position)} / '
                               '${formatLength(length)}',
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ],

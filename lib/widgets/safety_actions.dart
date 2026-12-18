@@ -40,7 +40,7 @@ class SafetyActions {
         builder: (context, setDialogState) => AlertDialog(
           icon: const Icon(
             Icons.flag_outlined,
-            color: AppColors.accentPink,
+            color: AppColors.error,
             semanticLabel: 'Report',
           ),
           title: Text('Report ${target.name}'),
@@ -61,7 +61,7 @@ class SafetyActions {
                 const Text(
                   'What happened?',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -109,7 +109,7 @@ class SafetyActions {
               key: const ValueKey('submitReportButton'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.textPrimary,
               ),
               onPressed: () {
                 if (reasonController.text.trim().length < 5) {

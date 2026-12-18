@@ -42,6 +42,11 @@ class _FakeChatService extends CloudFirestoreService {
   final List<String> ensuredRequestIds = [];
   final List<String> watchedRequestIds = [];
   final List<String> sentTexts = [];
+  final List<MessageReply?> sentReplies = [];
+  final StreamController<Conversation?> conversation =
+      StreamController<Conversation?>.broadcast(sync: true);
+  List<ConversationMessage> older = const [];
+  int markedRead = 0;
   final List<String> sentMessageIds = [];
   final Set<String> acceptedRequestIds = {'accepted-request'};
   int _nextMessageId = 0;
@@ -91,6 +96,23 @@ class _FakeChatService extends CloudFirestoreService {
   }
 
   @override
+  Stream<Conversation?> watchConversation(String requestId) =>
+      conversation.stream;
+
+  @override
+  Stream<({bool online, DateTime lastSeen})?> watchPresence(String uid) =>
+      Stream.value((online: true, lastSeen: DateTime.utc(2026, 1, 2)));
+
+  @override
+  Future<void> markConversationRead(String requestId) async => markedRead++;
+
+  @override
+  Future<List<ConversationMessage>> getOlderMessages(
+    String requestId,
+    DateTime before,
+  ) async => older;
+
+  @override
   Future<Student?> getPublicProfile(String uid) async => profile;
 
   @override
@@ -104,7 +126,9 @@ class _FakeChatService extends CloudFirestoreService {
     required String requestId,
     required String messageId,
     required String text,
+    MessageReply? replyTo,
   }) async {
+    sentReplies.add(replyTo);
     sentTexts.add(text);
     sentMessageIds.add(messageId);
     final completion = sendCompleter;
@@ -115,7 +139,10 @@ class _FakeChatService extends CloudFirestoreService {
     return 'sent-message-id';
   }
 
-  Future<void> close() => messages.close();
+  Future<void> close() async {
+    await messages.close();
+    await conversation.close();
+  }
 }
 
 ConversationMessage message({
@@ -160,6 +187,7 @@ void main() {
 
   setUp(() {
     services.clear();
+    ChatScreen.unsent.clear();
   });
 
   tearDown(() async {
@@ -275,8 +303,8 @@ void main() {
     ]);
     await pumpUi(tester);
 
-    expect(find.text('First'), findsOneWidget);
-    expect(find.text('Second'), findsOneWidget);
+    expect(find.textContaining('First'), findsOneWidget);
+    expect(find.textContaining('Second'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('chat-message-received-from-other')),
       findsOneWidget,
@@ -287,135 +315,154 @@ void main() {
     );
   });
 
-  testWidgets(
-    'rejects whitespace and clears input only after successful send',
-    (tester) async {
-      final service = createService();
-      await openChat(tester, service);
-      await pumpUi(tester);
-      service.messages.add(const []);
-      await pumpUi(tester);
+  Finder input() => find.byKey(const ValueKey('chatMessageInput'));
+  Finder sendButton() => find.byKey(const ValueKey('chatSendButton'));
+  String draft(WidgetTester tester) =>
+      tester.widget<TextField>(input()).controller!.text;
 
-      final sendButton = find.byKey(const ValueKey('chatSendButton'));
-      // With nothing to send, the same spot offers a voice message instead.
-      expect(sendButton, findsNothing);
-      expect(find.byKey(const ValueKey('chatVoiceButton')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('chatMessageInput')),
-        '   ',
-      );
-      await tester.pump();
-      expect(sendButton, findsNothing);
-      expect(service.sentTexts, isEmpty);
-
-      service.sendCompleter = Completer<void>();
-      await tester.enterText(
-        find.byKey(const ValueKey('chatMessageInput')),
-        '  Hello  ',
-      );
-      await tester.pump();
-      await tester.tap(sendButton);
-      await tester.pump();
-      expect(service.sentTexts, ['Hello']);
-      expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('chatMessageInput')))
-            .enabled,
-        isFalse,
-      );
-
-      service.sendCompleter!.complete();
-      await pumpUi(tester);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('chatMessageInput')))
-            .controller!
-            .text,
-        isEmpty,
-      );
-    },
-  );
-
-  testWidgets('failed send preserves text and permits retry', (tester) async {
-    final service = createService()..nextSendError = StateError('offline');
+  Future<_FakeChatService> openEmptyChat(WidgetTester tester) async {
+    final service = createService();
     await openChat(tester, service);
     await pumpUi(tester);
     service.messages.add(const []);
     await pumpUi(tester);
+    return service;
+  }
 
-    const text = 'Please help me practice.';
-    await tester.enterText(
-      find.byKey(const ValueKey('chatMessageInput')),
-      text,
-    );
+  Future<void> send(WidgetTester tester, String text) async {
+    await tester.enterText(input(), text);
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('chatSendButton')));
-    await pumpUi(tester);
+    await tester.tap(sendButton());
+    await tester.pump();
+  }
 
-    expect(find.textContaining('Message was not sent'), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const ValueKey('chatMessageInput')))
-          .controller!
-          .text,
-      text,
-    );
-    final retryButton = find.byKey(const ValueKey('chatRetrySendButton'));
-    expect(retryButton, findsOneWidget);
-    await tester.tap(retryButton);
-    await pumpUi(tester);
-    expect(service.sentTexts, [text, text]);
-    expect(service.sentMessageIds, ['client-message-1', 'client-message-1']);
-    expect(service._nextMessageId, 1);
-  });
-
-  testWidgets('a changed failed draft starts a new send operation', (
+  testWidgets('a message shows at once, before a slow connection sends it', (
     tester,
   ) async {
-    final service = createService()..nextSendError = StateError('offline');
-    await openChat(tester, service);
-    await pumpUi(tester);
-    service.messages.add(const []);
-    await pumpUi(tester);
-
-    final input = find.byKey(const ValueKey('chatMessageInput'));
-    await tester.enterText(input, 'First attempt');
+    final service = await openEmptyChat(tester);
+    // With nothing to send, the same spot offers a voice message instead.
+    expect(sendButton(), findsNothing);
+    expect(find.byKey(const ValueKey('chatVoiceButton')), findsOneWidget);
+    await tester.enterText(input(), '   ');
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('chatSendButton')));
-    await pumpUi(tester);
-    await tester.enterText(input, 'Edited message');
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('chatSendButton')));
-    await pumpUi(tester);
+    expect(sendButton(), findsNothing);
 
-    expect(service.sentTexts, ['First attempt', 'Edited message']);
+    service.sendCompleter = Completer<void>();
+    await send(tester, '  Hello  ');
+    expect(service.sentTexts, ['Hello']);
+    expect(draft(tester), isEmpty);
+    expect(find.textContaining('Hello'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Sending')), findsOneWidget);
+
+    service.sendCompleter!.complete();
+    await pumpUi(tester);
+    expect(find.textContaining('Hello'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Sending')), findsNothing);
+
+    // The copy from the server replaces it instead of adding a second one.
+    service.messages.add([
+      message(id: 'client-message-1', senderUid: 'current-uid', text: 'Hello'),
+    ]);
+    await pumpUi(tester);
+    expect(find.textContaining('Hello'), findsOneWidget);
+  });
+
+  testWidgets('messages written quickly are sent in order', (tester) async {
+    final service = await openEmptyChat(tester);
+    service.sendCompleter = Completer<void>();
+    await send(tester, 'One');
+    await send(tester, 'Two');
+    expect(service.sentTexts, ['One']);
+    expect(
+      tester.getTopLeft(find.textContaining('One')).dy,
+      lessThan(tester.getTopLeft(find.textContaining('Two')).dy),
+    );
+
+    service.sendCompleter!.complete();
+    await pumpUi(tester);
+    expect(service.sentTexts, ['One', 'Two']);
     expect(service.sentMessageIds, ['client-message-1', 'client-message-2']);
   });
 
-  testWidgets('rapid repeat taps submit only one in-flight operation', (
+  testWidgets('a failed message stays visible and can be retried', (
     tester,
   ) async {
-    final service = createService()..sendCompleter = Completer<void>();
+    final service = await openEmptyChat(tester)
+      ..nextSendError = StateError('offline');
+    const text = 'Please help me practice.';
+    await send(tester, text);
+    await pumpUi(tester);
+
+    expect(find.textContaining('Message was not sent'), findsOneWidget);
+    expect(find.textContaining(text), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chatRetrySendButton')));
+    await pumpUi(tester);
+    // The same ID, so it cannot arrive twice.
+    expect(service.sentMessageIds, ['client-message-1', 'client-message-1']);
+    expect(find.textContaining('Message was not sent'), findsNothing);
+  });
+
+  testWidgets('an unsent message survives leaving the chat', (tester) async {
+    final first = await openEmptyChat(tester)
+      ..nextSendError = StateError('offline');
+    await send(tester, 'Still here');
+    await pumpUi(tester);
+    expect(first.sentTexts, ['Still here']);
+    await tester.pumpWidget(const SizedBox());
+
+    final second = await openEmptyChat(tester);
+    expect(second.sentTexts, ['Still here']);
+    expect(find.textContaining('Still here'), findsOneWidget);
+  });
+
+  testWidgets('a long press offers a reply, which is sent with the quote', (
+    tester,
+  ) async {
+    final service = createService();
     await openChat(tester, service);
     await pumpUi(tester);
-    service.messages.add(const []);
+    service.messages.add([
+      message(id: 'question', senderUid: 'other-uid', text: 'Free on Friday?'),
+    ]);
     await pumpUi(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('chatMessageInput')),
-      'One message',
+    await tester.longPress(find.textContaining('Free on Friday?'));
+    await pumpUi(tester);
+    await tester.tap(find.text('Reply'));
+    await pumpUi(tester);
+    await send(tester, 'Yes');
+    await pumpUi(tester);
+    expect(service.sentReplies.single?.id, 'question');
+    expect(service.sentReplies.single?.text, 'Free on Friday?');
+  });
+
+  testWidgets('unread messages are marked read, and ticks follow the reader', (
+    tester,
+  ) async {
+    final service = createService();
+    await openChat(tester, service);
+    await pumpUi(tester);
+    service.messages.add([
+      message(id: 'mine', senderUid: 'current-uid', text: 'Done'),
+    ]);
+    await pumpUi(tester);
+    expect(find.bySemanticsLabel(RegExp('Sent')), findsOneWidget);
+    expect(service.markedRead, 0);
+
+    final now = DateTime.utc(2026, 1, 2, 10);
+    service.conversation.add(
+      Conversation(
+        id: 'accepted-request',
+        requestId: 'accepted-request',
+        participantUids: const ['other-uid', 'current-uid'],
+        createdAt: now,
+        updatedAt: now,
+        unread: const {'current-uid': 2},
+        readAt: {'other-uid': now},
+      ),
     );
-    await tester.pump();
-    final sendButton = find.byKey(const ValueKey('chatSendButton'));
-    await tester.tap(sendButton);
-    await tester.pump();
-    await tester.tap(sendButton);
-    await tester.pump();
-
-    expect(service.sentTexts, ['One message']);
-    expect(service.sentMessageIds, ['client-message-1']);
-    service.sendCompleter!.complete();
     await pumpUi(tester);
+    expect(service.markedRead, 1);
+    expect(find.bySemanticsLabel(RegExp('Read')), findsOneWidget);
   });
 }

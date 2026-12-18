@@ -9,6 +9,7 @@ import 'package:skill_swap/models/user_session.dart';
 import 'package:skill_swap/screens/search_screen.dart';
 import 'package:skill_swap/screens/student_detail_screen.dart';
 import 'package:skill_swap/services/user_preferences.dart';
+import 'package:skill_swap/utils/student_search.dart';
 
 void main() {
   late StreamController<List<Student>> profiles;
@@ -117,7 +118,7 @@ void main() {
       find.byKey(const ValueKey('student-search-input')),
       '  jAmIe   pArK  ',
     );
-    await tester.pump();
+    await tester.pump(searchDelay);
 
     expect(result('alex-uid'), findsOneWidget);
     expect(result('guitarist-uid'), findsNothing);
@@ -130,7 +131,7 @@ void main() {
       find.byKey(const ValueKey('student-search-input')),
       'dArT',
     );
-    await tester.pump();
+    await tester.pump(searchDelay);
 
     expect(result('alex-uid'), findsOneWidget);
     expect(result('guitarist-uid'), findsNothing);
@@ -141,12 +142,12 @@ void main() {
 
     final searchInput = find.byKey(const ValueKey('student-search-input'));
     await tester.enterText(searchInput, 'fIgMa');
-    await tester.pump();
+    await tester.pump(searchDelay);
     expect(result('alex-uid'), findsOneWidget);
     expect(result('guitarist-uid'), findsNothing);
 
     await tester.enterText(searchInput, 'arts department');
-    await tester.pump();
+    await tester.pump(searchDelay);
     expect(result('guitarist-uid'), findsOneWidget);
     expect(result('alex-uid'), findsNothing);
   });
@@ -171,7 +172,7 @@ void main() {
       find.byKey(const ValueKey('student-search-input')),
       'fIgMa',
     );
-    await tester.pump();
+    await tester.pump(searchDelay);
     expect(result('alex-uid'), findsOneWidget);
     expect(result('same-name-uid'), findsNothing);
 
@@ -184,7 +185,7 @@ void main() {
       find.byKey(const ValueKey('student-search-input')),
       'piano',
     );
-    await tester.pump();
+    await tester.pump(searchDelay);
     expect(result('same-name-uid'), findsOneWidget);
   });
 
@@ -197,11 +198,8 @@ void main() {
       find.byKey(const ValueKey('student-search-input')),
       'unknown skill',
     );
-    await tester.pump();
-    expect(
-      find.textContaining('No students match this search.'),
-      findsOneWidget,
-    );
+    await tester.pump(searchDelay);
+    expect(find.textContaining('No students found'), findsOneWidget);
     expect(result('alex-uid'), findsNothing);
 
     await tester.ensureVisible(find.text('Clear search and filters'));
@@ -242,7 +240,7 @@ void main() {
     profiles.add([signedInStudent, alex]);
     await tester.pumpAndSettle();
 
-    final request = find.byKey(const ValueKey('search-request-alex-uid'));
+    final request = find.byKey(const ValueKey('connect-alex-uid'));
     await tester.ensureVisible(request);
     await tester.pumpAndSettle();
     await tester.tap(request);
@@ -276,9 +274,7 @@ void main() {
 
     tapByLabel(RegExp('^Category '));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('search-request-alex-uid')),
-    );
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-alex-uid')));
     await tester.pumpAndSettle();
     tapByLabel(RegExp('^Send request to '));
     await tester.pumpAndSettle();

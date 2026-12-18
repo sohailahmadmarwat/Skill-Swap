@@ -13,6 +13,8 @@ import '../services/firebase_storage_service.dart';
 import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../utils/skill_names.dart';
+import '../widgets/app_bottom_nav.dart';
+import '../widgets/connect_button.dart';
 import '../widgets/profile_cover.dart';
 import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
@@ -185,7 +187,17 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
         : student.ratingLabel;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(isMe ? 'My Profile' : 'Student Profile'),
+        actions: [_menu(student, isMe: isMe)],
+      ),
+      // Your own profile is the fourth tab, so it keeps the tab bar.
+      bottomNavigationBar: isMe ? const AppBottomNav(current: 3) : null,
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -196,7 +208,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               children: [
                 ProfileCover(
                   coverPhoto: student.coverPhoto,
-                  height: 180,
+                  height: 140,
                   child: Stack(
                     children: [
                       Positioned(
@@ -205,161 +217,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         child: Icon(
                           Icons.landscape_rounded,
                           size: 110,
-                          color: Colors.white.withValues(alpha: 0.05),
-                        ),
-                      ),
-                      SafeArea(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.45),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: IconButton(
-                                  tooltip: 'Back',
-                                  icon: const Icon(
-                                    Icons.arrow_back,
-                                    color: Colors.white,
-                                  ),
-                                  onPressed: () => Navigator.pop(context),
-                                ),
-                              ),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.45),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: PopupMenuButton<String>(
-                                  tooltip: 'Profile options',
-                                  color: AppColors.surface,
-                                  icon: const Icon(
-                                    Icons.more_vert,
-                                    color: Colors.white,
-                                  ),
-                                  onSelected: (action) async {
-                                    if (action == 'edit') {
-                                      await Navigator.pushNamed(
-                                        context,
-                                        '/edit-profile',
-                                      );
-                                      if (mounted) setState(() {});
-                                    } else if (action == 'cover') {
-                                      await _changeCoverPhoto();
-                                    } else if (action == 'requests') {
-                                      Navigator.pushNamed(
-                                        context,
-                                        '/swap-requests',
-                                      );
-                                    } else if (action == 'sessions') {
-                                      Navigator.pushNamed(context, '/schedule');
-                                    } else if (action == 'match') {
-                                      Navigator.pushNamed(
-                                        context,
-                                        '/match',
-                                        arguments: student,
-                                      );
-                                    } else if (action == 'request') {
-                                      Navigator.pushNamed(
-                                        context,
-                                        '/request',
-                                        arguments: student,
-                                      );
-                                    } else if (action == 'report') {
-                                      await _reportStudent(student);
-                                    } else if (action == 'block') {
-                                      await SafetyActions.block(
-                                        context,
-                                        student,
-                                      );
-                                    } else if (action == 'unblock') {
-                                      await SafetyActions.unblock(
-                                        context,
-                                        student,
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (context) => isMe
-                                      ? const [
-                                          PopupMenuItem(
-                                            value: 'cover',
-                                            child: Text('Change Cover Photo'),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'edit',
-                                            child: Text(
-                                              'Edit Profile & Skills',
-                                            ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'requests',
-                                            child: Text('My Swap Requests'),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'sessions',
-                                            child: Text('My Sessions'),
-                                          ),
-                                        ]
-                                      : [
-                                          if (!_prefs.isBlocked(student.id))
-                                            const PopupMenuItem(
-                                              value: 'request',
-                                              child: ListTile(
-                                                leading: Icon(
-                                                  Icons.send_rounded,
-                                                ),
-                                                title: Text('Send Request'),
-                                              ),
-                                            ),
-                                          const PopupMenuItem(
-                                            value: 'match',
-                                            child: ListTile(
-                                              leading: Icon(
-                                                Icons.auto_awesome_outlined,
-                                              ),
-                                              title: Text('Check Mutual Match'),
-                                            ),
-                                          ),
-                                          const PopupMenuItem(
-                                            value: 'report',
-                                            child: ListTile(
-                                              leading: Icon(
-                                                Icons.flag_outlined,
-                                              ),
-                                              title: Text('Report Student'),
-                                            ),
-                                          ),
-                                          PopupMenuItem(
-                                            key: const ValueKey(
-                                              'blockMenuItem',
-                                            ),
-                                            value: _prefs.isBlocked(student.id)
-                                                ? 'unblock'
-                                                : 'block',
-                                            child: ListTile(
-                                              leading: Icon(
-                                                _prefs.isBlocked(student.id)
-                                                    ? Icons.lock_open_rounded
-                                                    : Icons.block_rounded,
-                                              ),
-                                              title: Text(
-                                                _prefs.isBlocked(student.id)
-                                                    ? 'Unblock Student'
-                                                    : 'Block Student',
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                ),
-                              ),
-                            ],
-                          ),
+                          color: AppColors.textPrimary.withValues(alpha: 0.05),
                         ),
                       ),
                       if (isMe)
@@ -381,10 +239,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                     vertical: 7,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xCC131230),
+                                    color: AppColors.surface,
                                     borderRadius: BorderRadius.circular(20),
                                     border: Border.all(
-                                      color: AppColors.accentCyan.withValues(
+                                      color: AppColors.accent.withValues(
                                         alpha: 0.7,
                                       ),
                                     ),
@@ -398,13 +256,13 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                           height: 14,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: AppColors.accentCyan,
+                                            color: AppColors.accent,
                                           ),
                                         )
                                       else
                                         const Icon(
                                           Icons.photo_camera_outlined,
-                                          color: AppColors.accentCyan,
+                                          color: AppColors.primary,
                                           size: 15,
                                         ),
                                       const SizedBox(width: 6),
@@ -413,7 +271,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                             ? 'Uploading...'
                                             : 'Change Cover',
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: AppColors.textPrimary,
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -434,7 +292,6 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     name: student.name,
                     image: student.image,
                     radius: 46,
-                    showGlow: true,
                   ),
                 ),
               ],
@@ -447,7 +304,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               style: const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
-                color: Colors.white,
+                color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 4),
@@ -480,22 +337,14 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                decoration: AppColors.glassBoxDecoration(radius: 16),
+                decoration: AppColors.card(radius: 16),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _buildStatItem('${teachList.length}', 'Can Teach'),
-                    Container(
-                      height: 30,
-                      width: 1,
-                      color: AppColors.cardBorder,
-                    ),
+                    Container(height: 30, width: 1, color: AppColors.border),
                     _buildStatItem('${learnList.length}', 'Wants to Learn'),
-                    Container(
-                      height: 30,
-                      width: 1,
-                      color: AppColors.cardBorder,
-                    ),
+                    Container(height: 30, width: 1, color: AppColors.border),
                     _buildStatItem(ratingDisplay, 'Rating'),
                   ],
                 ),
@@ -516,7 +365,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   ? 'Skills I Want to Learn'
                   : 'Skills They Want to Learn',
               skills: learnList,
-              color: AppColors.accentPink,
+              color: AppColors.accent,
               showAdd: isMe,
             ),
 
@@ -536,20 +385,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           width: double.infinity,
                           height: 52,
                           decoration: BoxDecoration(
-                            gradient: AppColors.primaryGradient,
+                            color: AppColors.primary,
                             borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: 0.4),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
                           ),
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -565,7 +405,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             },
                             icon: const Icon(
                               Icons.edit_rounded,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               size: 18,
                             ),
                             label: const Text(
@@ -573,7 +413,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                                color: AppColors.textPrimary,
                               ),
                             ),
                           ),
@@ -586,15 +426,15 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           Container(
                             key: const ValueKey('blockedBanner'),
                             padding: const EdgeInsets.all(14),
-                            decoration: AppColors.glassBoxDecoration(
+                            decoration: AppColors.card(
                               radius: 14,
-                              borderColor: AppColors.accentPink,
+                              borderColor: AppColors.error,
                             ),
                             child: Row(
                               children: [
                                 const Icon(
                                   Icons.block_rounded,
-                                  color: AppColors.accentPink,
+                                  color: AppColors.error,
                                   semanticLabel: 'Blocked',
                                 ),
                                 const SizedBox(width: 10),
@@ -626,51 +466,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         ] else
                           // One main action; Check Mutual Match, Report and
                           // Block live in the ⋮ menu to reduce clutter.
-                          SizedBox(
-                            width: double.infinity,
-                            height: 52,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: AppColors.primaryGradient,
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.primary.withValues(
-                                      alpha: 0.4,
-                                    ),
-                                    blurRadius: 14,
-                                  ),
-                                ],
-                              ),
-                              child: ElevatedButton.icon(
-                                key: const ValueKey('profileSendRequestButton'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.transparent,
-                                  shadowColor: Colors.transparent,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                onPressed: () => Navigator.pushNamed(
-                                  context,
-                                  '/request',
-                                  arguments: student,
-                                ),
-                                icon: const Icon(
-                                  Icons.send_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                                label: const Text(
-                                  'Send Request',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          ConnectButton(
+                            key: const ValueKey('profileSendRequestButton'),
+                            student: student,
+                            expanded: true,
+                            firestoreService: widget.firestoreService,
                           ),
                       ],
                     ),
@@ -681,6 +481,74 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       ),
     );
   }
+
+  Widget _menu(
+    Student student, {
+    required bool isMe,
+  }) => PopupMenuButton<String>(
+    tooltip: 'Profile options',
+    color: AppColors.surface,
+    icon: const Icon(Icons.more_vert, color: AppColors.textPrimary),
+    onSelected: (action) async {
+      if (action == 'edit') {
+        await Navigator.pushNamed(context, '/edit-profile');
+        if (mounted) setState(() {});
+      } else if (action == 'cover') {
+        await _changeCoverPhoto();
+      } else if (action == 'requests') {
+        Navigator.pushNamed(context, '/swap-requests');
+      } else if (action == 'sessions') {
+        Navigator.pushNamed(context, '/schedule');
+      } else if (action == 'match') {
+        Navigator.pushNamed(context, '/match', arguments: student);
+      } else if (action == 'report') {
+        await _reportStudent(student);
+      } else if (action == 'block') {
+        await SafetyActions.block(context, student);
+      } else if (action == 'unblock') {
+        await SafetyActions.unblock(context, student);
+      }
+    },
+    itemBuilder: (context) => isMe
+        ? const [
+            PopupMenuItem(value: 'cover', child: Text('Change Cover Photo')),
+            PopupMenuItem(value: 'edit', child: Text('Edit Profile & Skills')),
+            PopupMenuItem(value: 'requests', child: Text('My Swap Requests')),
+            PopupMenuItem(value: 'sessions', child: Text('My Sessions')),
+          ]
+        : [
+            const PopupMenuItem(
+              value: 'match',
+              child: ListTile(
+                leading: Icon(Icons.auto_awesome_outlined),
+                title: Text('Check Mutual Match'),
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'report',
+              child: ListTile(
+                leading: Icon(Icons.flag_outlined),
+                title: Text('Report Student'),
+              ),
+            ),
+            PopupMenuItem(
+              key: const ValueKey('blockMenuItem'),
+              value: _prefs.isBlocked(student.id) ? 'unblock' : 'block',
+              child: ListTile(
+                leading: Icon(
+                  _prefs.isBlocked(student.id)
+                      ? Icons.lock_open_rounded
+                      : Icons.block_rounded,
+                ),
+                title: Text(
+                  _prefs.isBlocked(student.id)
+                      ? 'Unblock Student'
+                      : 'Block Student',
+                ),
+              ),
+            ),
+          ],
+  );
 
   Widget _buildReviewsSection() {
     final visible = _ratings.take(5).toList(growable: false);
@@ -694,7 +562,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,
-              color: Colors.white,
+              color: AppColors.textPrimary,
             ),
           ),
           const SizedBox(height: 10),
@@ -703,7 +571,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
-              decoration: AppColors.glassBoxDecoration(radius: 14),
+              decoration: AppColors.card(radius: 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -714,7 +582,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           i < review.rating
                               ? Icons.star_rounded
                               : Icons.star_outline_rounded,
-                          color: AppColors.accentGold,
+                          color: AppColors.accent,
                           size: 16,
                         ),
                       const Spacer(),
@@ -723,7 +591,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         '${review.createdAt.toLocal().month.toString().padLeft(2, '0')}/'
                         '${review.createdAt.toLocal().year}',
                         style: const TextStyle(
-                          color: AppColors.textMuted,
+                          color: AppColors.textSecondary,
                           fontSize: 11,
                         ),
                       ),
@@ -757,7 +625,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: Colors.white,
+            color: AppColors.textPrimary,
           ),
         ),
         const SizedBox(height: 3),
@@ -788,7 +656,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                 ),
               ),
               if (showAdd)
@@ -843,7 +711,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   child: Text(
                     skill,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),

@@ -1,5 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+
+import '../models/message.dart';
+import 'push_sender.dart';
 
 enum CallStatus {
   ringing,
@@ -39,7 +43,7 @@ class Call {
   );
 
   /// After this long without an answer, a call counts as missed.
-  static const ringTime = Duration(seconds: 45);
+  static const ringTime = Duration(seconds: 30);
 
   final String id;
   final String requestId;
@@ -99,6 +103,7 @@ class CallService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    PushSender.report('call', document.id);
     return document.id;
   }
 
@@ -109,15 +114,93 @@ class CallService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  /// Finishes the call and erases the connection details, which contain
-  /// network addresses.
-  Future<void> finishCall(String callId, CallStatus status) =>
-      _calls.doc(callId).update({
-        'status': status.name,
-        'offer': '',
-        'answer': '',
-        'updatedAt': FieldValue.serverTimestamp(),
+  /// Finishes the call, erases the connection details, which contain network
+  /// addresses, and leaves an entry in the chat.
+  Future<void> finishCall(
+    String callId,
+    CallStatus status, {
+    Duration length = Duration.zero,
+  }) async {
+    final document = _calls.doc(callId);
+    final finished = {
+      'status': status.name,
+      'offer': '',
+      'answer': '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    try {
+      await _firestore.runTransaction<void>((transaction) async {
+        final data = (await transaction.get(document)).data();
+        if (data == null) return;
+        final call = Call.fromFirestore(callId, data);
+        // The other phone was faster.
+        if (call.status.isOver) return;
+        final conversation = _firestore
+            .collection('conversations')
+            .doc(call.requestId);
+        final messageId = 'call_$callId';
+        transaction
+          ..update(document, finished)
+          ..set(conversation.collection('messages').doc(messageId), {
+            'senderUid': call.callerUid,
+            'text': '',
+            'call': {
+              'id': callId,
+              'video': call.video,
+              'status': status.name,
+              'seconds': length.inSeconds,
+            },
+            'createdAt': FieldValue.serverTimestamp(),
+          })
+          ..update(conversation, {
+            'lastMessage': {
+              'id': messageId,
+              'senderUid': call.callerUid,
+              'text': CallEntry.labelFor(
+                video: call.video,
+                status: status.name,
+              ),
+            },
+            // Only a missed call is news to the person who was called.
+            FieldPath(['unread', call.calleeUid]): FieldValue.increment(
+              status == CallStatus.missed ? 1 : 0,
+            ),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
       });
+      if (status == CallStatus.missed) PushSender.report('missed_call', callId);
+    } on FirebaseException catch (error) {
+      // For example after a block. Ending the call matters more than the entry.
+      debugPrint('Call entry not saved: $error');
+      await document.update(finished);
+    }
+  }
+
+  /// From the phone's own call screen. Does nothing once the call is answered.
+  Future<void> declineIfRinging(String callId) async {
+    final call = await getCall(callId);
+    if (call?.status == CallStatus.ringing) {
+      await finishCall(callId, CallStatus.declined);
+    }
+  }
+
+  Future<Call?> getCall(String callId) async {
+    final data = (await _calls.doc(callId).get()).data();
+    return data == null ? null : Call.fromFirestore(callId, data);
+  }
+
+  Stream<List<Call>> watchMissedCalls() => _calls
+      .where('calleeUid', isEqualTo: _uid)
+      .where('status', isEqualTo: CallStatus.missed.name)
+      .orderBy('createdAt', descending: true)
+      .limit(20)
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final document in snapshot.docs)
+            Call.fromFirestore(document.id, document.data()),
+        ],
+      );
 
   Stream<Call?> watchCall(String callId) =>
       _calls.doc(callId).snapshots().map((snapshot) {

@@ -39,10 +39,9 @@ class _FakeMessagesService extends CloudFirestoreService {
 
   final StreamController<List<Conversation>> conversations =
       StreamController<List<Conversation>>.broadcast(sync: true);
-  final Map<String, StreamController<List<ConversationMessage>>> messages = {};
   final Map<String, Student> profiles = {};
   int conversationWatchCalls = 0;
-  final List<String> messageWatchIds = [];
+  final List<String> lastMessageReads = [];
   final List<String> profileLookups = [];
   Object? profileError;
 
@@ -56,15 +55,14 @@ class _FakeMessagesService extends CloudFirestoreService {
   }
 
   @override
-  Stream<List<ConversationMessage>> watchMessages(String requestId) {
-    messageWatchIds.add(requestId);
-    return messages
-        .putIfAbsent(
-          requestId,
-          () =>
-              StreamController<List<ConversationMessage>>.broadcast(sync: true),
-        )
-        .stream;
+  Future<ConversationMessage?> getLastMessage(String requestId) async {
+    lastMessageReads.add(requestId);
+    return ConversationMessage(
+      id: 'old',
+      senderUid: 'other-uid',
+      text: 'From before',
+      createdAt: DateTime.utc(2026, 1, 2, 9, 5),
+    );
   }
 
   @override
@@ -76,12 +74,7 @@ class _FakeMessagesService extends CloudFirestoreService {
     return profiles[uid];
   }
 
-  Future<void> close() async {
-    await conversations.close();
-    for (final controller in messages.values) {
-      await controller.close();
-    }
-  }
+  Future<void> close() => conversations.close();
 }
 
 const publicStudent = Student(
@@ -97,6 +90,8 @@ const publicStudent = Student(
 Conversation conversation({
   String id = 'accepted-request',
   List<String> participants = const ['current-uid', 'other-uid'],
+  String? text,
+  int unread = 0,
 }) {
   final now = DateTime.utc(2026, 1, 2, 9);
   return Conversation(
@@ -105,6 +100,10 @@ Conversation conversation({
     participantUids: participants,
     createdAt: now,
     updatedAt: now,
+    lastMessage: text == null
+        ? null
+        : (id: 'message-1', senderUid: 'other-uid', text: text),
+    unread: {'current-uid': unread},
   );
 }
 
@@ -185,45 +184,43 @@ void main() {
     expect(find.textContaining('No conversations yet'), findsOneWidget);
   });
 
-  testWidgets('shows public participant and latest message then opens chat', (
+  testWidgets('shows the last message and unread count, then opens the chat', (
     tester,
   ) async {
     final service = createService();
     await openScreen(tester, service);
-    service.conversations.add([conversation()]);
+    service.conversations.add([
+      conversation(text: 'Ready to start?', unread: 120),
+    ]);
     await pumpUi(tester);
 
     expect(service.profileLookups, ['other-uid']);
-    expect(service.messageWatchIds, ['accepted-request']);
+    // Everything comes with the conversation, so no chat is read.
+    expect(service.lastMessageReads, isEmpty);
     expect(find.text('Public Student'), findsOneWidget);
+    expect(find.textContaining('Ready to start?'), findsOneWidget);
+    expect(find.text('99+'), findsOneWidget);
 
-    service.messages['accepted-request']!.add([
-      ConversationMessage(
-        id: 'message-1',
-        senderUid: 'other-uid',
-        text: 'Ready to start?',
-        createdAt: DateTime.utc(2026, 1, 2, 9, 5),
-      ),
-    ]);
+    service.conversations.add([conversation(text: 'Ready to start?')]);
     await pumpUi(tester);
-    expect(find.text('Ready to start?'), findsOneWidget);
+    expect(find.text('99+'), findsNothing);
+    expect(service.profileLookups, ['other-uid']);
 
     await tester.tap(find.text('Public Student'));
     await pumpUi(tester);
     expect(find.text('Chat request accepted-request'), findsOneWidget);
   });
 
-  testWidgets('missing public profiles and message errors degrade gracefully', (
-    tester,
-  ) async {
+  testWidgets('an older chat reads its last message once', (tester) async {
     final service = createService()..profileError = StateError('offline');
     await openScreen(tester, service);
     service.conversations.add([conversation()]);
     await pumpUi(tester);
-
-    expect(find.text('Student unavailable'), findsOneWidget);
-    service.messages['accepted-request']!.addError(StateError('offline'));
+    service.conversations.add([conversation()]);
     await pumpUi(tester);
-    expect(find.text('Message preview unavailable'), findsOneWidget);
+
+    expect(service.lastMessageReads, ['accepted-request']);
+    expect(find.text('Student unavailable'), findsOneWidget);
+    expect(find.textContaining('From before'), findsOneWidget);
   });
 }

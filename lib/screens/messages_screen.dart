@@ -8,6 +8,10 @@ import '../models/message.dart';
 import '../models/student.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
+import '../utils/dates.dart';
+import '../utils/student_search.dart';
+import '../widgets/app_bottom_nav.dart';
+import '../widgets/count_badge.dart';
 import '../widgets/user_avatar.dart';
 
 class MessagesScreen extends StatefulWidget {
@@ -22,15 +26,17 @@ class MessagesScreen extends StatefulWidget {
 class _MessagesScreenState extends State<MessagesScreen> {
   late final CloudFirestoreService _service =
       widget.firestoreService ?? CloudFirestoreService();
-  final TextEditingController _searchController = TextEditingController();
-  final Map<String, Future<Student?>> _profileFutures = {};
-  final Map<String, Student?> _profiles = {};
-  final Map<String, Stream<List<ConversationMessage>>> _messageStreams = {};
-  final Map<String, ConversationMessage?> _latestMessages = {};
-  String? _currentUid;
-  String? _streamCreationError;
-  Stream<List<Conversation>>? _conversations;
+  final _searchController = TextEditingController();
+  StreamSubscription<List<Conversation>>? _subscription;
+  List<Conversation>? _conversations;
+  Object? _error;
   String _query = '';
+
+  final Map<String, Student?> _profiles = {};
+  final Set<String> _askedFor = {};
+
+  /// Last messages of chats from before they were kept in the conversation.
+  final Map<String, ConversationMessage?> _oldLast = {};
 
   @override
   void initState() {
@@ -40,452 +46,240 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   void dispose() {
+    unawaited(_subscription?.cancel());
     _searchController.dispose();
     super.dispose();
   }
 
   void _subscribe() {
+    unawaited(_subscription?.cancel());
     try {
-      final uid = _service.currentUserUid;
-      if (uid == null || uid.isEmpty) {
-        throw StateError('An authenticated user is required.');
-      }
-      _currentUid = uid;
-      _conversations = _service.watchConversations();
-      _streamCreationError = null;
+      _subscription = _service.watchConversations().listen(
+        (items) {
+          if (!mounted) return;
+          setState(() {
+            _conversations = items;
+            _error = null;
+          });
+          for (final item in items) {
+            unawaited(_loadDetails(item));
+          }
+        },
+        onError: (Object error) {
+          if (mounted) setState(() => _error = error);
+        },
+      );
     } catch (error) {
-      _currentUid = null;
-      _conversations = null;
-      _streamCreationError = _loadError(error);
+      _error = error;
     }
   }
 
-  void _retry() {
-    setState(() {
-      _messageStreams.clear();
-      _latestMessages.clear();
-      _subscribe();
-    });
+  void _retry() => setState(() {
+    _error = null;
+    _subscribe();
+  });
+
+  /// Names, and for an old chat its last message. Each is read once.
+  Future<void> _loadDetails(Conversation item) async {
+    final other = item.otherUid(_service.currentUserUid);
+    if (other != null && _askedFor.add(other)) {
+      Student? profile;
+      try {
+        profile = await _service.getPublicProfile(other);
+      } catch (error) {
+        debugPrint('Chat shown without a name: $error');
+      }
+      if (mounted) setState(() => _profiles[other] = profile);
+    }
+    if (item.lastMessage == null && _askedFor.add(item.id)) {
+      try {
+        final last = await _service.getLastMessage(item.id);
+        if (mounted) setState(() => _oldLast[item.id] = last);
+      } catch (error) {
+        debugPrint('Chat shown without a preview: $error');
+      }
+    }
   }
 
-  String _loadError(Object error) {
+  String get _errorText {
+    final error = _error;
     if (error is FirebaseException) {
       return error.code == 'permission-denied' ||
               error.code == 'unauthenticated'
           ? 'Sign in to view your conversations.'
-          : 'Could not load conversations (${error.code}). Check your connection.';
+          : 'Could not load conversations (${error.code}). '
+                'Check your connection.';
     }
     return 'Could not load conversations. Sign in and retry.';
   }
 
-  Future<Student?> _profileFor(String uid) =>
-      _profileFutures.putIfAbsent(uid, () => _loadProfile(uid));
-
-  Future<Student?> _loadProfile(String uid) async {
-    final profile = await _service.getPublicProfile(uid);
-    if (mounted) setState(() => _profiles[uid] = profile);
-    return profile;
+  ({String? senderUid, String text}) _last(Conversation item) {
+    final last = item.lastMessage;
+    if (last != null) return (senderUid: last.senderUid, text: last.text);
+    final old = _oldLast[item.id];
+    return old == null
+        ? (senderUid: null, text: 'No messages yet')
+        : (senderUid: old.senderUid, text: old.preview);
   }
 
-  Stream<List<ConversationMessage>> _messageStreamFor(String conversationId) =>
-      _messageStreams.putIfAbsent(conversationId, () {
-        try {
-          return _service.watchMessages(conversationId);
-        } catch (error, stackTrace) {
-          return Stream<List<ConversationMessage>>.error(error, stackTrace);
-        }
-      });
+  String _nameOf(String uid) =>
+      _profiles[uid]?.name ??
+      (_profiles.containsKey(uid) ? 'Student unavailable' : 'Loading...');
 
-  String? _otherUid(Conversation conversation) {
-    final uid = _currentUid;
-    if (uid == null || !conversation.participantUids.contains(uid)) {
-      return null;
-    }
-    return conversation.participantUids.firstWhere(
-      (participant) => participant != uid,
-    );
-  }
-
-  void _rememberLatestMessage(
-    String conversationId,
-    ConversationMessage? message,
-  ) {
-    final hadPreviousValue = _latestMessages.containsKey(conversationId);
-    final previous = _latestMessages[conversationId];
-    if (hadPreviousValue &&
-        previous?.id == message?.id &&
-        previous?.preview == message?.preview) {
-      return;
-    }
-
-    _latestMessages[conversationId] = message;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  bool _matchesSearch(Conversation conversation) {
-    if (_query.isEmpty) return true;
-    final otherUid = _otherUid(conversation);
-    if (otherUid == null) return false;
-    final name = _profiles[otherUid]?.name.toLowerCase() ?? '';
-    final message =
-        _latestMessages[conversation.id]?.preview.toLowerCase() ?? '';
-    return name.contains(_query) || message.contains(_query);
-  }
-
-  String _timeLabel(DateTime value) {
-    final local = value.toLocal();
-    final now = DateTime.now();
-    if (local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day) {
-      final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
-      final minute = local.minute.toString().padLeft(2, '0');
-      return '$hour:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
-    }
-    final day = local.day.toString().padLeft(2, '0');
-    final month = local.month.toString().padLeft(2, '0');
-    return '$day/$month/${local.year}';
-  }
-
-  Widget _stateMessage({
-    required IconData icon,
-    required String message,
-    VoidCallback? onRetry,
-    String? actionLabel,
-    VoidCallback? onAction,
-  }) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: AppColors.textMuted, size: 40),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-              ),
-            ),
-            if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 14),
-              ElevatedButton.icon(
-                onPressed: onAction,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                label: Text(actionLabel),
-              ),
-            ],
-            if (onRetry != null) ...[
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  bool _matches(Conversation item) =>
+      _query.isEmpty ||
+      normalizeSearch(
+        _nameOf(item.otherUid(_service.currentUserUid) ?? ''),
+      ).contains(_query) ||
+      normalizeSearch(_last(item).text).contains(_query);
 
   @override
-  Widget build(BuildContext context) {
-    final conversationStream = _conversations;
-    if (conversationStream == null) {
-      return _buildScaffold(
-        body: _stateMessage(
-          icon: Icons.error_outline,
-          message: _streamCreationError ?? 'Could not load conversations.',
-          onRetry: _retry,
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      automaticallyImplyLeading: false,
+      title: const Text('Messages'),
+    ),
+    bottomNavigationBar: const AppBottomNav(current: 2),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: TextField(
+            controller: _searchController,
+            style: const TextStyle(color: AppColors.textPrimary),
+            onChanged: (value) =>
+                setState(() => _query = normalizeSearch(value)),
+            decoration: InputDecoration(
+              hintText: 'Search conversations',
+              prefixIcon: const Icon(Icons.search, color: AppColors.primary),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+            ),
+          ),
+        ),
+        Expanded(child: _body()),
+      ],
+    ),
+  );
+
+  Widget _body() {
+    if (_error != null) {
+      return _message(
+        Icons.error_outline,
+        _errorText,
+        action: TextButton.icon(
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Retry'),
         ),
       );
     }
-
-    return StreamBuilder<List<Conversation>>(
-      stream: conversationStream,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _buildScaffold(
-            body: _stateMessage(
-              icon: Icons.error_outline,
-              message: _loadError(snapshot.error!),
-              onRetry: _retry,
-            ),
-          );
-        }
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return _buildScaffold(
-            body: const Center(
-              child: CircularProgressIndicator(color: AppColors.accentCyan),
-            ),
-          );
-        }
-
-        final conversations = snapshot.data ?? const <Conversation>[];
-        if (conversations.isEmpty) {
-          return _buildScaffold(
-            body: _stateMessage(
-              icon: Icons.chat_bubble_outline,
-              message:
-                  'No conversations yet. Accepted swap requests will appear here.',
-              actionLabel: 'View My Requests',
-              onAction: () => Navigator.pushNamed(context, '/swap-requests'),
-            ),
-          );
-        }
-
-        final hasSearchResult = conversations.any(_matchesSearch);
-        return _buildScaffold(
-          body: Stack(
-            children: [
-              ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                itemCount: conversations.length,
-                itemBuilder: (context, index) {
-                  final conversation = conversations[index];
-                  return _buildConversationTile(conversation);
-                },
-              ),
-              if (_query.isNotEmpty && !hasSearchResult)
-                _stateMessage(
-                  icon: Icons.search_off_rounded,
-                  message: 'No conversations match your search.',
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildConversationTile(Conversation conversation) {
-    final otherUid = _otherUid(conversation);
-    if (otherUid == null) {
-      return const SizedBox.shrink();
+    final all = _conversations;
+    if (all == null) return const Center(child: CircularProgressIndicator());
+    if (all.isEmpty) {
+      return _message(
+        Icons.chat_bubble_outline,
+        'No conversations yet. Accepted swap requests will appear here.',
+        action: ElevatedButton.icon(
+          onPressed: () => Navigator.pushNamed(context, '/swap-requests'),
+          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+          label: const Text('View My Requests'),
+        ),
+      );
     }
-    final profileFuture = _profileFor(otherUid);
-    final messageStream = _messageStreamFor(conversation.id);
-
-    return Visibility(
-      key: ValueKey('conversation-${conversation.id}'),
-      visible: _matchesSearch(conversation),
-      maintainState: true,
-      child: StreamBuilder<List<ConversationMessage>>(
-        stream: messageStream,
-        builder: (context, messageSnapshot) {
-          final messages = messageSnapshot.data;
-          final latest = messages == null || messages.isEmpty
-              ? null
-              : messages.last;
-          if (messageSnapshot.hasData) {
-            _rememberLatestMessage(conversation.id, latest);
-          }
-          final preview = messageSnapshot.hasError
-              ? 'Message preview unavailable'
-              : messageSnapshot.connectionState == ConnectionState.waiting &&
-                    !messageSnapshot.hasData
-              ? 'Loading latest message...'
-              : latest?.preview ?? 'No messages yet';
-
-          return FutureBuilder<Student?>(
-            future: profileFuture,
-            builder: (context, profileSnapshot) {
-              final profile = profileSnapshot.data;
-              final name =
-                  profile?.name ??
-                  (profileSnapshot.hasError
-                      ? 'Student unavailable'
-                      : 'Loading student...');
-              final previewTime = latest?.createdAt ?? conversation.updatedAt;
-
-              return Column(
-                children: [
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 6,
-                      horizontal: 4,
-                    ),
-                    leading: UserAvatar(
-                      name: name,
-                      image: profile?.image,
-                      radius: 24,
-                    ),
-                    title: Text(
-                      name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        preview,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    trailing: Text(
-                      _timeLabel(previewTime),
-                      style: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 11,
-                      ),
-                    ),
-                    onTap: () => Navigator.pushNamed<void>(
-                      context,
-                      '/chat',
-                      arguments: conversation.requestId,
-                    ),
-                  ),
-                  const Divider(color: Color(0xFF1C1A3F), height: 1),
-                ],
-              );
-            },
-          );
-        },
-      ),
+    final shown = all.where(_matches).toList();
+    if (shown.isEmpty) {
+      return _message(
+        Icons.search_off_rounded,
+        'No conversations match your search.',
+      );
+    }
+    return ListView.separated(
+      itemCount: shown.length,
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 80),
+      itemBuilder: (context, index) => _tile(shown[index]),
     );
   }
 
-  Widget _buildScaffold({required Widget body}) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        titleSpacing: 20,
-        title: const Text(
-          'Messages',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-          ),
+  Widget _tile(Conversation item) {
+    final me = _service.currentUserUid;
+    final other = item.otherUid(me);
+    if (other == null) return const SizedBox.shrink();
+    final last = _last(item);
+    final unread = item.unreadFor(me);
+    return ListTile(
+      key: ValueKey('conversation-${item.id}'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: UserAvatar(name: _nameOf(other), image: _profiles[other]?.image),
+      title: Text(
+        _nameOf(other),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: AppColors.textPrimary,
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
         ),
       ),
-      body: Column(
+      subtitle: Text(
+        last.senderUid == me ? 'You: ${last.text}' : last.text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: unread > 0 ? AppColors.textPrimary : AppColors.textSecondary,
+          fontSize: 13.5,
+          fontWeight: unread > 0 ? FontWeight.w500 : FontWeight.normal,
+        ),
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0x80161536),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.cardBorder),
-              ),
-              child: TextField(
-                controller: _searchController,
-                style: const TextStyle(color: Colors.white),
-                onChanged: (value) {
-                  setState(() => _query = value.trim().toLowerCase());
-                },
-                decoration: InputDecoration(
-                  hintText: 'Search conversations...',
-                  hintStyle: const TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 13,
-                  ),
-                  prefixIcon: const Icon(
-                    Icons.search,
-                    color: AppColors.accentCyan,
-                    size: 20,
-                  ),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(
-                            Icons.close,
-                            color: AppColors.textMuted,
-                            size: 18,
-                          ),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                ),
-              ),
+          Text(
+            listTime(item.updatedAt),
+            style: TextStyle(
+              color: unread > 0 ? AppColors.accent : AppColors.textSecondary,
+              fontSize: 12,
             ),
           ),
-          const SizedBox(height: 6),
-          Expanded(child: body),
+          if (unread > 0) ...[
+            const SizedBox(height: 4),
+            CountPill(unread, key: ValueKey('unread-${item.id}')),
+          ],
         ],
       ),
-      bottomNavigationBar: _buildBottomNav(),
+      onTap: () => Navigator.pushNamed<void>(
+        context,
+        '/chat',
+        arguments: item.requestId,
+      ),
     );
   }
 
-  Widget _buildBottomNav() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF100F29),
-        border: Border(top: BorderSide(color: AppColors.cardBorder, width: 1)),
-      ),
-      child: BottomNavigationBar(
-        currentIndex: 2,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppColors.primaryLight,
-        unselectedItemColor: AppColors.textMuted,
-        selectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-        ),
-        unselectedLabelStyle: const TextStyle(fontSize: 12),
-        onTap: (index) {
-          if (index == 0) {
-            Navigator.pushReplacementNamed(context, '/home');
-          } else if (index == 1) {
-            Navigator.pushNamed(context, '/search');
-          } else if (index == 3) {
-            Navigator.pushNamed(context, '/my-profile');
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Home',
+  Widget _message(IconData icon, String text, {Widget? action}) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: AppColors.textSecondary, size: 40),
+          const SizedBox(height: 12),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textSecondary),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search_rounded),
-            label: 'Search',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_rounded),
-            label: 'Messages',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
-          ),
+          if (action != null) ...[const SizedBox(height: 14), action],
         ],
       ),
-    );
-  }
+    ),
+  );
 }
