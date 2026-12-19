@@ -14,6 +14,7 @@ import '../utils/student_search.dart';
 import '../widgets/activity_listener.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/app_drawer.dart';
+import '../widgets/app_search_field.dart';
 import '../widgets/count_badge.dart';
 import '../widgets/notification_prompt.dart';
 import '../widgets/student_card.dart';
@@ -345,25 +346,20 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
-  Widget _searchField() => TextField(
-    key: _searchFieldKey,
+  Widget _searchField() => AppSearchField(
+    fieldKey: _searchFieldKey,
     controller: _searchController,
     focusNode: _searchFocus,
-    textInputAction: TextInputAction.search,
-    style: const TextStyle(color: AppColors.textPrimary),
+    hintText: 'Search name, skill or category',
     onChanged: _onSearchChanged,
-    decoration: InputDecoration(
-      hintText: 'Search name, skill or category',
-      prefixIcon: const Icon(Icons.search, color: AppColors.primary),
-      suffixIcon: _searching
-          ? IconButton(
-              key: const ValueKey('closeSearchButton'),
-              tooltip: 'Close search',
-              icon: const Icon(Icons.close, color: AppColors.textSecondary),
-              onPressed: _closeSearch,
-            )
-          : null,
-    ),
+    suffixIcon: _searching
+        ? IconButton(
+            key: const ValueKey('closeSearchButton'),
+            tooltip: 'Close search',
+            icon: const Icon(Icons.close, color: AppColors.textSecondary),
+            onPressed: _closeSearch,
+          )
+        : null,
   );
 
   Widget _onboarding() => Container(

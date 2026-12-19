@@ -11,6 +11,7 @@ import '../theme/colors.dart';
 import '../utils/dates.dart';
 import '../utils/student_search.dart';
 import '../widgets/app_bottom_nav.dart';
+import '../widgets/app_search_field.dart';
 import '../widgets/count_badge.dart';
 import '../widgets/user_avatar.dart';
 
@@ -143,26 +144,25 @@ class _MessagesScreenState extends State<MessagesScreen> {
     body: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: TextField(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: AppSearchField(
             controller: _searchController,
-            style: const TextStyle(color: AppColors.textPrimary),
+            hintText: 'Search conversations',
             onChanged: (value) =>
                 setState(() => _query = normalizeSearch(value)),
-            decoration: InputDecoration(
-              hintText: 'Search conversations',
-              prefixIcon: const Icon(Icons.search, color: AppColors.primary),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _query = '');
-                      },
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(
+                      Icons.close,
+                      color: AppColors.textSecondary,
                     ),
-            ),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
           ),
         ),
         Expanded(child: _body()),

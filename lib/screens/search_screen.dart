@@ -9,6 +9,7 @@ import '../services/user_preferences.dart';
 import '../theme/colors.dart';
 import '../utils/student_search.dart';
 import '../widgets/app_bottom_nav.dart';
+import '../widgets/app_search_field.dart';
 import '../widgets/student_card.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -330,7 +331,7 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 12),
+                SizedBox(height: _query.isEmpty ? 12 : 16),
                 // While searching, the results come straight after the search bar.
                 if (_query.isEmpty) ...[
                   const Text(
@@ -349,79 +350,47 @@ class _SearchScreenState extends State<SearchScreen> {
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                 ],
 
-                // Search Input Bar
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: TextField(
-                    key: const ValueKey('student-search-input'),
-                    controller: _searchController,
-                    style: const TextStyle(color: AppColors.textPrimary),
-                    textInputAction: TextInputAction.search,
-                    onChanged: (value) {
-                      _searchTimer?.cancel();
-                      _searchTimer = Timer(searchDelay, () {
-                        if (mounted) {
-                          setState(() => _query = normalizeSearch(value));
-                        }
-                      });
-                    },
-                    onSubmitted: (value) =>
-                        unawaited(_prefs.addRecentSearch(value)),
-                    decoration: InputDecoration(
-                      labelText: 'Search students',
+                AppSearchField(
+                      fieldKey: const ValueKey('student-search-input'),
+                      controller: _searchController,
                       hintText: 'Name, skill or category',
-                      filled: false,
-                      hintStyle: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
-                      ),
-                      prefixIcon: const Icon(
-                        Icons.search,
-                        color: AppColors.primary,
-                        size: 20,
-                      ),
+                      onChanged: (value) {
+                        _searchTimer?.cancel();
+                        _searchTimer = Timer(searchDelay, () {
+                          if (mounted) {
+                            setState(() => _query = normalizeSearch(value));
+                          }
+                        });
+                      },
+                      onSubmitted: (value) =>
+                          unawaited(_prefs.addRecentSearch(value)),
                       suffixIcon: _hasActiveFilter
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  key: const ValueKey('saveFilterButton'),
-                                  tooltip: 'Save this filter',
-                                  icon: const Icon(
-                                    Icons.bookmark_add_outlined,
-                                    color: AppColors.primary,
-                                    size: 20,
-                                  ),
-                                  onPressed: _saveCurrentFilter,
-                                ),
-                                IconButton(
-                                  tooltip: 'Clear search and filters',
-                                  icon: const Icon(
-                                    Icons.close,
-                                    color: AppColors.textSecondary,
-                                    size: 20,
-                                  ),
-                                  onPressed: _clearFilters,
-                                ),
-                              ],
-                            )
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: const ValueKey('saveFilterButton'),
+                              tooltip: 'Save this filter',
+                              icon: const Icon(
+                                Icons.bookmark_add_outlined,
+                                color: AppColors.primary,
+                              ),
+                              onPressed: _saveCurrentFilter,
+                            ),
+                            IconButton(
+                              tooltip: 'Clear search and filters',
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.textSecondary,
+                              ),
+                              onPressed: _clearFilters,
+                            ),
+                          ],
+                        )
                           : null,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                    ),
-                  ),
                 ),
                 const SizedBox(height: 12),
 
