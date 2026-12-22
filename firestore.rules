@@ -710,7 +710,21 @@ service cloud.firestore {
 
     function validCallUpdate(current, next) {
       return isCallParticipant(current)
-        && next.diff(current).affectedKeys().hasOnly([
+        && (
+          // The receiving phone got the call: the caller sees "Ringing".
+          (
+            current.status == 'ringing'
+            && request.auth.uid == current.calleeUid
+            && next.diff(current).affectedKeys().hasOnly(['reached', 'updatedAt'])
+            && next.reached == true
+            && next.updatedAt == request.time
+          )
+          || validCallStatusUpdate(current, next)
+        );
+    }
+
+    function validCallStatusUpdate(current, next) {
+      return next.diff(current).affectedKeys().hasOnly([
           'status', 'offer', 'answer', 'updatedAt'
         ])
         && next.updatedAt == request.time
@@ -904,9 +918,37 @@ service cloud.firestore {
       }
     }
 
-    function validSessionRatingCreate(ratingId, data) {
+    function validCompletedSessionRating(data) {
       let sessionPath =
         /databases/$(database)/documents/scheduledSessions/$(data.sessionId);
+      return exists(sessionPath)
+        && get(sessionPath).data.status == 'accepted'
+        && get(sessionPath).data.requestId == data.requestId
+        && request.auth.uid in get(sessionPath).data.participantUids
+        && data.revieweeUid in get(sessionPath).data.participantUids
+        && get(sessionPath).data.startsAt
+          + duration.value(get(sessionPath).data.durationMinutes, 'm')
+          <= request.time;
+    }
+
+    function validAcceptedSwapRating(data) {
+      let requestPath =
+        /databases/$(database)/documents/swapRequests/$(data.requestId);
+      return data.sessionId == 'swap_' + data.requestId
+        && exists(requestPath)
+        && get(requestPath).data.status == 'accepted'
+        && request.auth.uid in [
+          get(requestPath).data.senderUid,
+          get(requestPath).data.receiverUid
+        ]
+        && data.revieweeUid in [
+          get(requestPath).data.senderUid,
+          get(requestPath).data.receiverUid
+        ]
+        && notBlockedBetween(request.auth.uid, data.revieweeUid);
+    }
+
+    function validSessionRatingCreate(ratingId, data) {
       return signedIn()
         && data.keys().hasAll([
           'sessionId',
@@ -946,14 +988,10 @@ service cloud.firestore {
         )
         && data.createdAt is timestamp
         && data.createdAt == request.time
-        && exists(sessionPath)
-        && get(sessionPath).data.status == 'accepted'
-        && get(sessionPath).data.requestId == data.requestId
-        && request.auth.uid in get(sessionPath).data.participantUids
-        && data.revieweeUid in get(sessionPath).data.participantUids
-        && get(sessionPath).data.startsAt
-          + duration.value(get(sessionPath).data.durationMinutes, 'm')
-          <= request.time;
+        && (
+          validCompletedSessionRating(data)
+          || validAcceptedSwapRating(data)
+        );
     }
 
     function validSecurityReportCreate(data) {

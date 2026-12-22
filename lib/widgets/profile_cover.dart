@@ -61,7 +61,7 @@ class _ProfileCoverState extends State<ProfileCover> {
     );
   }
 
-  Widget _defaultCover() => const ColoredBox(color: AppColors.sentBubble);
+  Widget _defaultCover() => ColoredBox(color: AppColors.sentBubble);
 
   Widget _backgroundImage() {
     final cover = widget.coverPhoto?.trim();

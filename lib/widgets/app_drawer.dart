@@ -77,7 +77,7 @@ class _AppDrawerState extends State<AppDrawer> {
               },
               child: Container(
                 padding: const EdgeInsets.fromLTRB(20, 36, 20, 14),
-                decoration: const BoxDecoration(color: AppColors.surface),
+                decoration: BoxDecoration(color: AppColors.surface),
                 child: Row(
                   children: [
                     // User Avatar with dynamic first letter fallback for logged-in user
@@ -93,7 +93,7 @@ class _AppDrawerState extends State<AppDrawer> {
                         children: [
                           Text(
                             UserSession.currentUser.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -111,7 +111,7 @@ class _AppDrawerState extends State<AppDrawer> {
                         ],
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right,
                       color: AppColors.textSecondary,
                       size: 20,
@@ -121,7 +121,7 @@ class _AppDrawerState extends State<AppDrawer> {
               ),
             ),
           ),
-          const Divider(color: AppColors.border, height: 1),
+          Divider(color: AppColors.border, height: 1),
 
           // Menu List of ListTiles
           Expanded(
@@ -194,6 +194,29 @@ class _AppDrawerState extends State<AppDrawer> {
                   },
                 ),
                 _buildDrawerItem(
+                  key: const ValueKey('drawerFavoritesItem'),
+                  context: context,
+                  icon: Icons.favorite_border,
+                  title: 'Favorites',
+                  isSelected: currentRoute == '/favorites',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/favorites');
+                  },
+                ),
+                _buildDrawerItem(
+                  key: const ValueKey('drawerRatingsItem'),
+                  context: context,
+                  icon: Icons.star_outline_rounded,
+                  title: 'Ratings',
+                  badge: _count(AppActivity.instance.unratedCount),
+                  isSelected: currentRoute == '/rating',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/rating');
+                  },
+                ),
+                _buildDrawerItem(
                   context: context,
                   icon: Icons.edit_outlined,
                   title: 'Edit Profile & Skills',
@@ -225,6 +248,16 @@ class _AppDrawerState extends State<AppDrawer> {
                   },
                 ),
                 _buildDrawerItem(
+                  key: const ValueKey('drawerThemeItem'),
+                  context: context,
+                  icon: AppColors.isDark
+                      ? Icons.dark_mode_outlined
+                      : Icons.light_mode_outlined,
+                  title:
+                      'Theme: ${_themeLabel(ThemeController.instance.value)}',
+                  onTap: () => _chooseTheme(context),
+                ),
+                _buildDrawerItem(
                   key: const ValueKey('howItWorksItem'),
                   context: context,
                   icon: Icons.lightbulb_outline_rounded,
@@ -243,8 +276,11 @@ class _AppDrawerState extends State<AppDrawer> {
                     _showHelpDialog(context);
                   },
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   child: Divider(color: AppColors.border),
                 ),
                 _buildDrawerItem(
@@ -269,11 +305,7 @@ class _AppDrawerState extends State<AppDrawer> {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.terrain,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
+                    Icon(Icons.terrain, color: AppColors.primary, size: 20),
                     const SizedBox(width: 8),
                     Text(
                       'SkillSwap Platform',
@@ -286,7 +318,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Better Skills,\nBigger Opportunities',
                   style: TextStyle(
                     color: AppColors.accent,
@@ -300,6 +332,43 @@ class _AppDrawerState extends State<AppDrawer> {
         ],
       ),
     );
+  }
+
+  static String _themeLabel(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+
+  Future<void> _chooseTheme(BuildContext context) async {
+    final chosen = await showDialog<ThemeMode>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Theme'),
+        children: [
+          for (final (mode, icon, detail) in const [
+            (ThemeMode.light, Icons.light_mode_outlined, 'White background'),
+            (ThemeMode.dark, Icons.dark_mode_outlined, 'Black background'),
+            (
+              ThemeMode.system,
+              Icons.brightness_auto_outlined,
+              'Same as your phone',
+            ),
+          ])
+            ListTile(
+              key: ValueKey('themeOption-${mode.name}'),
+              leading: Icon(icon, color: AppColors.accent),
+              title: Text(_themeLabel(mode)),
+              subtitle: Text(detail),
+              trailing: ThemeController.instance.value == mode
+                  ? Icon(Icons.check_rounded, color: AppColors.accent)
+                  : null,
+              onTap: () => Navigator.pop(dialogContext, mode),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) await ThemeController.instance.choose(chosen);
   }
 
   void _showHelpDialog(BuildContext context) {
@@ -322,7 +391,7 @@ class _AppDrawerState extends State<AppDrawer> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
             ),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Log Out'),
@@ -331,22 +400,24 @@ class _AppDrawerState extends State<AppDrawer> {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    // The drawer is gone once it closes, so its context cannot navigate after
+    // sign-out. Keep the app's navigator and messenger instead.
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     try {
       await FirebaseAuthService().signOut();
       UserSession.clear();
-      if (!context.mounted) return;
-      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+      if (!navigator.mounted) return;
+      navigator.pushNamedAndRemoveUntil('/login', (route) => false);
     } on FirebaseAuthException catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(error.message ?? 'Could not sign out (${error.code}).'),
         ),
       );
     } on FirebaseException catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(error.message ?? 'Could not sign out (${error.code}).'),
         ),
@@ -403,8 +474,8 @@ class _AppDrawerState extends State<AppDrawer> {
                 ),
                 child: Text(
                   badge,
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
+                  style: TextStyle(
+                    color: AppColors.onPrimary,
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                   ),

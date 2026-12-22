@@ -19,7 +19,7 @@ class EmojiPanel extends StatelessWidget {
     textEditingController: controller,
     onEmojiSelected: (_, _) => onChanged(),
     onBackspacePressed: onChanged,
-    config: const Config(
+    config: Config(
       height: 270,
       emojiViewConfig: EmojiViewConfig(
         columns: 8,
@@ -28,7 +28,7 @@ class EmojiPanel extends StatelessWidget {
           'Emoji you use appear here',
           style: TextStyle(color: AppColors.textSecondary),
         ),
-        loadingIndicator: Center(child: CircularProgressIndicator()),
+        loadingIndicator: const Center(child: CircularProgressIndicator()),
       ),
       categoryViewConfig: CategoryViewConfig(
         initCategory: Category.SMILEYS,
@@ -43,7 +43,7 @@ class EmojiPanel extends StatelessWidget {
         dialogBackgroundColor: AppColors.border,
         indicatorColor: AppColors.textSecondary,
       ),
-      bottomActionBarConfig: BottomActionBarConfig(enabled: false),
+      bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
     ),
   );
 }

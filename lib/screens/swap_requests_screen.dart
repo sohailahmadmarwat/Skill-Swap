@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import '../models/conversation.dart';
 import '../models/student.dart';
 import '../models/swap_request.dart';
+import '../services/app_activity.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 import '../utils/friendly_errors.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
+import 'rating_screen.dart';
 
 class SwapRequestsScreen extends StatefulWidget {
   const SwapRequestsScreen({super.key, this.firestoreService});
@@ -155,7 +157,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       // A decline was already announced by the message that offered Undo.
       if (accept) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppColors.surface,
             content: Text(
               'Swap request accepted.',
@@ -172,7 +174,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
           backgroundColor: AppColors.surface,
           content: Text(
             _actionError(error),
-            style: const TextStyle(color: AppColors.error),
+            style: TextStyle(color: AppColors.error),
           ),
         ),
       );
@@ -230,7 +232,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
             backgroundColor: AppColors.surface,
             content: Text(
               _chatError(error),
-              style: const TextStyle(color: AppColors.error),
+              style: TextStyle(color: AppColors.error),
             ),
           ),
         );
@@ -271,7 +273,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
             backgroundColor: AppColors.surface,
             content: Text(
               _actionError(error),
-              style: const TextStyle(color: AppColors.error),
+              style: TextStyle(color: AppColors.error),
             ),
           ),
         );
@@ -286,6 +288,24 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
     }
   }
 
+  Future<void> _openRating(SwapRequest request) async {
+    final otherUid = request.senderUid == _service.currentUserUid
+        ? request.receiverUid
+        : request.senderUid;
+    Student? peer;
+    try {
+      peer = await _profileFor(otherUid);
+    } catch (_) {
+      peer = null;
+    }
+    if (!mounted) return;
+    await Navigator.pushNamed<bool>(
+      context,
+      '/rating',
+      arguments: RatingScreenArgs(swapRequest: request, peer: peer),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
@@ -295,22 +315,15 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
           elevation: 0,
           leading: IconButton(
             tooltip: 'Back',
-            icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+            icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
             onPressed: () => Navigator.pop(context),
           ),
-          title: const Text(
-            'My Requests',
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          bottom: const TabBar(
+          title: const Text('My Requests'),
+          bottom: TabBar(
             indicatorColor: AppColors.accent,
             labelColor: AppColors.accent,
             unselectedLabelColor: AppColors.textSecondary,
-            tabs: [
+            tabs: const [
               Tab(text: 'Incoming', icon: Icon(Icons.move_to_inbox_outlined)),
               Tab(text: 'Outgoing', icon: Icon(Icons.outbox_outlined)),
             ],
@@ -331,6 +344,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
               openingChatRequestIds: _openingChatRequestIds,
               openingScheduleRequestIds: _openingScheduleRequestIds,
               onOpenSchedule: _openSchedule,
+              onOpenRating: _openRating,
               pendingDeclineIds: _pendingDeclines.keys.toSet(),
               onDecline: _scheduleDecline,
               onUndoDecline: _undoDecline,
@@ -349,6 +363,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
               openingChatRequestIds: _openingChatRequestIds,
               openingScheduleRequestIds: _openingScheduleRequestIds,
               onOpenSchedule: _openSchedule,
+              onOpenRating: _openRating,
               pendingDeclineIds: _pendingDeclines.keys.toSet(),
               onDecline: _scheduleDecline,
               onUndoDecline: _undoDecline,
@@ -375,6 +390,7 @@ class _SwapRequestListTab extends StatefulWidget {
     required this.openingChatRequestIds,
     required this.openingScheduleRequestIds,
     required this.onOpenSchedule,
+    required this.onOpenRating,
     required this.pendingDeclineIds,
     required this.onDecline,
     required this.onWithdraw,
@@ -397,6 +413,7 @@ class _SwapRequestListTab extends StatefulWidget {
   final Set<String> openingChatRequestIds;
   final Set<String> openingScheduleRequestIds;
   final Future<void> Function(SwapRequest request) onOpenSchedule;
+  final Future<void> Function(SwapRequest request) onOpenRating;
 
   @override
   State<_SwapRequestListTab> createState() => _SwapRequestListTabState();
@@ -453,7 +470,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 14.5,
                 height: 1.4,
@@ -504,7 +521,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
-          return const Center(
+          return Center(
             child: CircularProgressIndicator(color: AppColors.accent),
           );
         }
@@ -546,6 +563,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
               onWithdraw: () => widget.onWithdraw(request),
               onOpenChat: () => widget.onOpenChat(request),
               onOpenSchedule: () => widget.onOpenSchedule(request),
+              onOpenRating: () => widget.onOpenRating(request),
             );
           },
         );
@@ -568,6 +586,7 @@ class _SwapRequestCard extends StatelessWidget {
     required this.onReject,
     required this.onOpenChat,
     required this.onOpenSchedule,
+    required this.onOpenRating,
     required this.isDeclinePending,
     required this.onUndoDecline,
     required this.onWithdraw,
@@ -588,6 +607,7 @@ class _SwapRequestCard extends StatelessWidget {
   final VoidCallback onReject;
   final VoidCallback onOpenChat;
   final VoidCallback onOpenSchedule;
+  final VoidCallback onOpenRating;
 
   String _dateLabel(DateTime value) {
     final date = value.toLocal();
@@ -609,12 +629,9 @@ class _SwapRequestCard extends StatelessWidget {
         if (snapshot.hasError) {
           return Row(
             children: [
-              const Icon(
-                Icons.person_off_outlined,
-                color: AppColors.textSecondary,
-              ),
+              Icon(Icons.person_off_outlined, color: AppColors.textSecondary),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Could not load this student profile.',
                   style: TextStyle(color: AppColors.textSecondary),
@@ -625,7 +642,7 @@ class _SwapRequestCard extends StatelessWidget {
           );
         }
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Row(
+          return Row(
             children: [
               SizedBox(
                 width: 42,
@@ -637,7 +654,7 @@ class _SwapRequestCard extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Text(
                 'Loading student profile...',
                 style: TextStyle(color: AppColors.textSecondary),
@@ -648,10 +665,10 @@ class _SwapRequestCard extends StatelessWidget {
 
         final student = snapshot.data;
         if (student == null) {
-          return const Row(
+          return Row(
             children: [
               Icon(Icons.person_off_outlined, color: AppColors.textSecondary),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Text(
                 'Student profile unavailable.',
                 style: TextStyle(color: AppColors.textSecondary),
@@ -670,7 +687,7 @@ class _SwapRequestCard extends StatelessWidget {
                 children: [
                   Text(
                     student.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
@@ -679,7 +696,7 @@ class _SwapRequestCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     student.department,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 12,
                     ),
@@ -728,16 +745,13 @@ class _SwapRequestCard extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               request.message!,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
           ],
           const SizedBox(height: 14),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.calendar_today_outlined,
                 color: AppColors.textSecondary,
                 size: 14,
@@ -745,10 +759,7 @@ class _SwapRequestCard extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 'Sent ${_dateLabel(request.createdAt)}',
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
               ),
               const Spacer(),
             ],
@@ -766,7 +777,7 @@ class _SwapRequestCard extends StatelessWidget {
           ] else if (!incoming &&
               request.status == SwapRequestStatus.pending) ...[
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Request sent — waiting for a reply. Chat and scheduling unlock once it is accepted.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
             ),
@@ -791,13 +802,13 @@ class _SwapRequestCard extends StatelessWidget {
         width: 84,
         child: Text(
           '$label:',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
       ),
       Expanded(
         child: Text(
           skill,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -809,7 +820,7 @@ class _SwapRequestCard extends StatelessWidget {
 
   Widget _buildActions() {
     if (isProcessing) {
-      return const Row(
+      return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
@@ -820,7 +831,7 @@ class _SwapRequestCard extends StatelessWidget {
               color: AppColors.accent,
             ),
           ),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Text(
             'Updating...',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
@@ -829,7 +840,7 @@ class _SwapRequestCard extends StatelessWidget {
       );
     }
     if (hasResponded) {
-      return const Text(
+      return Text(
         'Response saved',
         style: TextStyle(color: AppColors.accent, fontSize: 12),
       );
@@ -838,9 +849,9 @@ class _SwapRequestCard extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cancel_outlined, color: AppColors.error, size: 16),
+          Icon(Icons.cancel_outlined, color: AppColors.error, size: 16),
           const SizedBox(width: 6),
-          const Text(
+          Text(
             'Declining...',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
@@ -869,7 +880,7 @@ class _SwapRequestCard extends StatelessWidget {
           onPressed: onAccept,
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
-            foregroundColor: AppColors.textPrimary,
+            foregroundColor: AppColors.onPrimary,
             padding: const EdgeInsets.symmetric(horizontal: 14),
           ),
           child: const Text('Accept'),
@@ -878,43 +889,67 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
-  Widget _buildAcceptedActions() => Wrap(
-    spacing: 6,
-    children: [
-      OutlinedButton.icon(
-        key: ValueKey('scheduleRequest-${request.id}'),
-        onPressed: isOpeningSchedule ? null : onOpenSchedule,
-        icon: isOpeningSchedule
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.accent,
-                ),
-              )
-            : const Icon(Icons.event_available_outlined, size: 16),
-        label: Text(isOpeningSchedule ? 'Opening...' : 'Schedule'),
-      ),
-      ElevatedButton.icon(
-        key: ValueKey('openChat-${request.id}'),
-        onPressed: isOpeningChat ? null : onOpenChat,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.textPrimary,
-        ),
-        icon: isOpeningChat
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.textPrimary,
-                ),
-              )
-            : const Icon(Icons.chat_bubble_outline, size: 16),
-        label: Text(isOpeningChat ? 'Opening...' : 'Open Chat'),
-      ),
-    ],
+  Widget _buildAcceptedActions() => ListenableBuilder(
+    listenable: AppActivity.instance,
+    builder: (context, _) {
+      final existingRating = AppActivity.instance.myRatingForSwap(request.id);
+      return Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        alignment: WrapAlignment.end,
+        children: [
+          OutlinedButton.icon(
+            key: ValueKey('rateRequest-${request.id}'),
+            onPressed: onOpenRating,
+            icon: Icon(
+              existingRating == null
+                  ? Icons.star_outline_rounded
+                  : Icons.star_rounded,
+              color: AppColors.accent,
+              size: 16,
+            ),
+            label: Text(
+              existingRating == null
+                  ? 'Rate'
+                  : 'Rated ${existingRating.rating}/5',
+            ),
+          ),
+          OutlinedButton.icon(
+            key: ValueKey('scheduleRequest-${request.id}'),
+            onPressed: isOpeningSchedule ? null : onOpenSchedule,
+            icon: isOpeningSchedule
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.accent,
+                    ),
+                  )
+                : const Icon(Icons.event_available_outlined, size: 16),
+            label: Text(isOpeningSchedule ? 'Opening...' : 'Schedule'),
+          ),
+          ElevatedButton.icon(
+            key: ValueKey('openChat-${request.id}'),
+            onPressed: isOpeningChat ? null : onOpenChat,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.onPrimary,
+            ),
+            icon: isOpeningChat
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.textPrimary,
+                    ),
+                  )
+                : const Icon(Icons.chat_bubble_outline, size: 16),
+            label: Text(isOpeningChat ? 'Opening...' : 'Open Chat'),
+          ),
+        ],
+      );
+    },
   );
 }

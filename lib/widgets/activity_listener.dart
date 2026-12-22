@@ -271,6 +271,12 @@ class _ActivityListenerState extends State<ActivityListener> {
           activity.updateSeenAt,
           onError: (Object error) => debugPrint('Notifications seen: $error'),
         ),
+      )
+      ..add(
+        service.watchAllSessionRatings().listen(
+          (items) => activity.update(ratings: items),
+          onError: (Object error) => debugPrint('Session ratings: $error'),
+        ),
       );
   }
 
@@ -313,6 +319,7 @@ class _ActivityListenerState extends State<ActivityListener> {
     // Already in a call: let this one ring out as missed.
     if (CallScreen.isOpen) return;
     CallScreen.isOpen = true;
+    unawaited(CallService().markReached(call.id));
     // The call may have started the app. Splash replaces whatever is on top
     // of it, so wait until sign-in is restored.
     while (UserSession.userId == null && mounted && call.isFresh) {

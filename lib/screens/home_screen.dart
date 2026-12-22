@@ -256,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
     header: true,
     child: Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         color: AppColors.textPrimary,
         fontSize: 17,
         fontWeight: FontWeight.w600,
@@ -268,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
     children: [
       IconButton(
         tooltip: 'Open navigation menu',
-        icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary),
+        icon: Icon(Icons.menu_rounded, color: AppColors.textPrimary),
         onPressed: () => _scaffoldKey.currentState?.openDrawer(),
       ),
       const SizedBox(width: 4),
@@ -278,14 +278,14 @@ class _HomeScreenState extends State<HomeScreen> {
           color: AppColors.primary,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.swap_horiz_rounded,
-          color: AppColors.textPrimary,
+          color: AppColors.onPrimary,
           size: 20,
         ),
       ),
       const SizedBox(width: 10),
-      const Expanded(
+      Expanded(
         child: Text(
           'SkillSwap',
           maxLines: 1,
@@ -304,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> {
           tooltip: 'Notifications',
           icon: CountBadge(
             AppActivity.instance.unreadNotifications,
-            child: const Icon(
+            child: Icon(
               Icons.notifications_outlined,
               color: AppColors.textPrimary,
             ),
@@ -333,13 +333,13 @@ class _HomeScreenState extends State<HomeScreen> {
     children: [
       Text(
         _greeting,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppColors.textPrimary,
           fontSize: 22,
           fontWeight: FontWeight.bold,
         ),
       ),
-      const Text(
+      Text(
         'What do you want to learn today?',
         style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
       ),
@@ -356,7 +356,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? IconButton(
             key: const ValueKey('closeSearchButton'),
             tooltip: 'Close search',
-            icon: const Icon(Icons.close, color: AppColors.textSecondary),
+            icon: Icon(Icons.close, color: AppColors.textSecondary),
             onPressed: _closeSearch,
           )
         : null,
@@ -371,7 +371,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         _title('Complete your profile to get matches'),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Add at least one skill you can teach and one you want to learn.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
         ),
@@ -489,7 +489,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     fit: BoxFit.scaleDown,
                     child: Text(
                       label,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -617,7 +617,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
           text,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textSecondary),
+          style: TextStyle(color: AppColors.textSecondary),
         ),
       ],
     ),

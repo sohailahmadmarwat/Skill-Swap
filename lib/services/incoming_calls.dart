@@ -32,6 +32,17 @@ Future<void> onBackgroundPush(RemoteMessage message) async {
     image: message.data['image'] as String?,
     video: message.data['video'] == 'true',
   );
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+    // The caller's screen changes from "Calling" to "Ringing".
+    await CallService().markReached(id);
+  } catch (error) {
+    debugPrint('Call not marked as reached: $error');
+  }
 }
 
 /// Decline pressed on the phone's call screen while the app is closed.

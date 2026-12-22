@@ -4,6 +4,7 @@ import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
+import '../widgets/page_frame.dart';
 
 // Screen 1: Splash Screen
 // Demonstrates: StatelessWidget, Stack, Container, BoxDecoration, Image.asset,
@@ -98,10 +99,12 @@ class _SplashScreenState extends State<SplashScreen> {
                     ),
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
+                        constraints: const BoxConstraints(
+                          maxWidth: PageFrame.maxWidth,
+                        ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 28,
+                            horizontal: PageFrame.margin,
                             vertical: 20,
                           ),
                           child: Column(
@@ -111,7 +114,7 @@ class _SplashScreenState extends State<SplashScreen> {
                               Container(
                                 width: 160,
                                 height: 160,
-                                decoration: BoxDecoration(
+                                decoration: const BoxDecoration(
                                   shape: BoxShape.circle,
                                 ),
                                 child: ClipOval(
@@ -122,7 +125,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              const Text(
+                              Text(
                                 'SkillSwap',
                                 style: TextStyle(
                                   fontSize: 38,
@@ -132,7 +135,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              const Text(
+                              Text(
                                 'Teach what you know. Learn what you want — free for every learner.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -166,7 +169,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                       '/login',
                                     );
                                   },
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Text(
@@ -177,7 +180,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                           color: AppColors.textPrimary,
                                         ),
                                       ),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Icon(
                                         Icons.arrow_forward_rounded,
                                         color: AppColors.textPrimary,
@@ -190,7 +193,7 @@ class _SplashScreenState extends State<SplashScreen> {
                               const SizedBox(height: 16),
 
                               if (_checkingSession)
-                                const Row(
+                                Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     SizedBox(
@@ -201,7 +204,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                         color: AppColors.accent,
                                       ),
                                     ),
-                                    SizedBox(width: 8),
+                                    const SizedBox(width: 8),
                                     Text(
                                       'Checking your account...',
                                       style: TextStyle(

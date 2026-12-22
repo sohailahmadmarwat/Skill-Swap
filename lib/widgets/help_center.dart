@@ -107,12 +107,9 @@ Future<void> showHelpCenter(BuildContext context) {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.help_outline_rounded,
-                  color: AppColors.primary,
-                ),
+                Icon(Icons.help_outline_rounded, color: AppColors.primary),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Help & Support',
                     style: TextStyle(
@@ -130,7 +127,7 @@ Future<void> showHelpCenter(BuildContext context) {
               ],
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Getting started',
               style: TextStyle(
                 color: AppColors.textSecondary,
@@ -138,7 +135,7 @@ Future<void> showHelpCenter(BuildContext context) {
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               '1. Add what you can teach and want to learn in "Edit Profile & Skills".\n'
               '2. Open "Matches" or "Search" and tap Connect.\n'
               '3. After a request is accepted, chat, schedule and rate your session.',
@@ -149,7 +146,7 @@ Future<void> showHelpCenter(BuildContext context) {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Frequently asked questions',
               style: TextStyle(
                 color: AppColors.textSecondary,
@@ -168,7 +165,7 @@ Future<void> showHelpCenter(BuildContext context) {
                   collapsedIconColor: AppColors.textSecondary,
                   title: Text(
                     faq.question,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -179,7 +176,7 @@ Future<void> showHelpCenter(BuildContext context) {
                   children: [
                     Text(
                       faq.answer,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 13.5,
                         height: 1.45,
@@ -192,7 +189,7 @@ Future<void> showHelpCenter(BuildContext context) {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: AppColors.card(radius: 14),
-              child: const Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
@@ -200,7 +197,7 @@ Future<void> showHelpCenter(BuildContext context) {
                     color: AppColors.primary,
                     semanticLabel: 'Safety',
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'Stay safe: use Report or Block from any student\'s '

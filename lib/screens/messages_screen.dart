@@ -154,10 +154,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ? null
                 : IconButton(
                     tooltip: 'Clear search',
-                    icon: const Icon(
-                      Icons.close,
-                      color: AppColors.textSecondary,
-                    ),
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
                     onPressed: () {
                       _searchController.clear();
                       setState(() => _query = '');
@@ -223,7 +220,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         _nameOf(other),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppColors.textPrimary,
           fontSize: 15.5,
           fontWeight: FontWeight.w600,
@@ -275,7 +272,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
           if (action != null) ...[const SizedBox(height: 14), action],
         ],

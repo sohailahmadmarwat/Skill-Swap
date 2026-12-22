@@ -29,12 +29,12 @@ class AppSearchField extends StatelessWidget {
     controller: controller,
     focusNode: focusNode,
     textInputAction: TextInputAction.search,
-    style: const TextStyle(color: AppColors.textPrimary),
+    style: TextStyle(color: AppColors.textPrimary),
     onChanged: onChanged,
     onSubmitted: onSubmitted,
     decoration: InputDecoration(
       hintText: hintText,
-      prefixIcon: const Icon(Icons.search, color: AppColors.primary),
+      prefixIcon: Icon(Icons.search, color: AppColors.primary),
       suffixIcon: suffixIcon,
     ),
   );

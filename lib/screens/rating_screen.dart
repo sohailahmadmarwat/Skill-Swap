@@ -4,16 +4,26 @@ import 'package:flutter/material.dart';
 import '../models/scheduled_session.dart';
 import '../models/session_rating.dart';
 import '../models/student.dart';
+import '../models/swap_request.dart';
 import '../models/user_session.dart';
+import '../services/app_activity.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
+import '../widgets/page_frame.dart';
 import '../widgets/user_avatar.dart';
 
 class RatingScreenArgs {
-  const RatingScreenArgs({required this.session, this.peer});
+  const RatingScreenArgs({this.session, this.swapRequest, this.peer})
+    : assert(
+        session != null || swapRequest != null,
+        'Provide either a scheduled session or an accepted swap request.',
+      );
 
-  final ScheduledSession session;
+  final ScheduledSession? session;
+  final SwapRequest? swapRequest;
   final Student? peer;
+
+  bool get isSwap => session == null && swapRequest != null;
 }
 
 class RatingScreen extends StatefulWidget {
@@ -28,6 +38,7 @@ class RatingScreen extends StatefulWidget {
 
 class _RatingScreenState extends State<RatingScreen> {
   final TextEditingController _feedbackController = TextEditingController();
+  final Map<String, Future<Student?>> _profileFutures = {};
   CloudFirestoreService? _service;
   RatingScreenArgs? _args;
   Student? _peer;
@@ -67,6 +78,32 @@ class _RatingScreenState extends State<RatingScreen> {
     super.dispose();
   }
 
+  String? _otherUidFor(RatingScreenArgs args, String? uid) {
+    if (uid == null) return null;
+    final session = args.session;
+    if (session != null) {
+      return session.participantUids.firstWhere(
+        (participant) => participant != uid,
+        orElse: () => '',
+      );
+    }
+    final request = args.swapRequest;
+    if (request != null) {
+      return request.senderUid == uid ? request.receiverUid : request.senderUid;
+    }
+    return null;
+  }
+
+  Future<Student?> _profileFor(String uid) {
+    if (uid.isEmpty) return Future<Student?>.value(null);
+    return _profileFutures.putIfAbsent(uid, () {
+      if (widget.firestoreService == null && Firebase.apps.isEmpty) {
+        return Future<Student?>.value(null);
+      }
+      return _firestore.getPublicProfile(uid).catchError((Object _) => null);
+    });
+  }
+
   Future<void> _loadContext() async {
     final args = _args;
     if (args == null) return;
@@ -79,19 +116,16 @@ class _RatingScreenState extends State<RatingScreen> {
     try {
       final uid = _firestore.currentUserUid ?? UserSession.userId;
       Student? resolvedPeer = _peer;
-      if (resolvedPeer == null && uid != null) {
-        final otherUid = args.session.participantUids.firstWhere(
-          (participant) => participant != uid,
-          orElse: () => '',
-        );
-        if (otherUid.isNotEmpty) {
+      if (resolvedPeer == null) {
+        final otherUid = _otherUidFor(args, uid);
+        if (otherUid != null && otherUid.isNotEmpty) {
           resolvedPeer = await _firestore.getPublicProfile(otherUid);
         }
       }
 
-      final existing = await _firestore.getSessionRating(
-        sessionId: args.session.id,
-      );
+      final existing = args.session != null
+          ? await _firestore.getSessionRating(sessionId: args.session!.id)
+          : await _firestore.getSwapRating(requestId: args.swapRequest!.id);
       if (!mounted) return;
       setState(() {
         _peer = resolvedPeer;
@@ -113,7 +147,7 @@ class _RatingScreenState extends State<RatingScreen> {
 
   String _getRatingFeedbackText() {
     return switch (_rating) {
-      5 => 'Outstanding session!',
+      5 => 'Outstanding experience!',
       4 => 'Great experience!',
       3 => 'Good session',
       2 => 'Could be better',
@@ -125,7 +159,9 @@ class _RatingScreenState extends State<RatingScreen> {
     if (error is FirebaseException) {
       return switch (error.code) {
         'permission-denied' || 'unauthenticated' =>
-          'You can rate this session once it is completed by both participants.',
+          _args?.isSwap == true
+              ? 'You can rate this partner once the swap request is accepted.'
+              : 'You can rate this session once it is completed by both participants.',
         'unavailable' || 'network-request-failed' =>
           'Could not connect right now. Check your internet and try again.',
         _ => 'Could not save your rating (${error.code}). Please try again.',
@@ -187,18 +223,26 @@ class _RatingScreenState extends State<RatingScreen> {
     });
 
     try {
-      await _firestore.submitSessionRating(
-        sessionId: args.session.id,
-        rating: _rating,
-        comment: feedback.isEmpty ? null : feedback,
-      );
+      if (args.session != null) {
+        await _firestore.submitSessionRating(
+          sessionId: args.session!.id,
+          rating: _rating,
+          comment: feedback.isEmpty ? null : feedback,
+        );
+      } else {
+        await _firestore.submitSwapRating(
+          requestId: args.swapRequest!.id,
+          rating: _rating,
+          comment: feedback.isEmpty ? null : feedback,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _submitted = true;
         _isSubmitting = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppColors.surface,
           content: Text(
             'Thank you! Your rating has been saved.',
@@ -216,54 +260,212 @@ class _RatingScreenState extends State<RatingScreen> {
     }
   }
 
+  Future<void> _openTarget(RatingScreenArgs args) async {
+    await Navigator.pushNamed<bool>(context, '/rating', arguments: args);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final args = _args;
+    final title = args == null
+        ? 'Ratings'
+        : args.isSwap
+        ? 'Rate Your Swap'
+        : 'Rate Your Session';
     return Scaffold(
       appBar: AppBar(
         elevation: 0,
-        title: const Text(
-          'Rate Your Session',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        title: Text(title),
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+          icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: args == null
-          ? _buildNoSessionState()
+          ? _buildRatingsHub()
           : _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.accent),
-            )
-          : _buildRatingBody(args.session),
+          ? Center(child: CircularProgressIndicator(color: AppColors.accent))
+          : _buildRatingBody(args),
+    );
+  }
+
+  Widget _buildRatingsHub() {
+    return ListenableBuilder(
+      listenable: AppActivity.instance,
+      builder: (context, _) {
+        final activity = AppActivity.instance;
+        final swaps = activity.acceptedSwaps;
+        final sessions = activity.completedSessions;
+        if (swaps.isEmpty && sessions.isEmpty) {
+          return _buildNoSessionState();
+        }
+
+        final pendingItems = <_HubEntry>[
+          for (final request in swaps)
+            if (activity.myRatingForSwap(request.id) == null)
+              _HubEntry.swap(request),
+          for (final session in sessions)
+            if (activity.myRatingForSession(session.id) == null)
+              _HubEntry.session(session),
+        ];
+        final ratedItems = <_HubEntry>[
+          for (final request in swaps)
+            if (activity.myRatingForSwap(request.id) case final rating?)
+              _HubEntry.swap(request, rating: rating),
+          for (final session in sessions)
+            if (activity.myRatingForSession(session.id) case final rating?)
+              _HubEntry.session(session, rating: rating),
+        ];
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(
+            PageFrame.margin,
+            12,
+            PageFrame.margin,
+            28,
+          ),
+          children: [
+            if (pendingItems.isNotEmpty) ...[
+              _hubSectionTitle('Ready to Rate (${pendingItems.length})'),
+              for (final entry in pendingItems) _buildHubCard(entry),
+              const SizedBox(height: 16),
+            ],
+            if (ratedItems.isNotEmpty) ...[
+              _hubSectionTitle('Submitted Ratings (${ratedItems.length})'),
+              for (final entry in ratedItems) _buildHubCard(entry),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _hubSectionTitle(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(2, 6, 2, 10),
+    child: Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: TextStyle(
+          color: AppColors.textPrimary,
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildHubCard(_HubEntry entry) {
+    final myUid = AppActivity.instance.uid ?? UserSession.userId;
+    final otherUid = entry.otherUid(myUid);
+    final rating = entry.rating;
+    return FutureBuilder<Student?>(
+      future: _profileFor(otherUid),
+      builder: (context, snapshot) {
+        final peer = snapshot.data;
+        final name = peer?.name ?? 'Swap Partner';
+        final subtitle = entry.session != null
+            ? _sessionDateSummary(entry.session!)
+            : '${entry.swapRequest!.offeredSkill}  ↔  ${entry.swapRequest!.requestedSkill}';
+        final kindLabel = entry.session != null
+            ? 'Completed session'
+            : 'Accepted swap';
+        final args = RatingScreenArgs(
+          session: entry.session,
+          swapRequest: entry.swapRequest,
+          peer: peer,
+        );
+        return Container(
+          key: ValueKey('ratingHubItem-${entry.keyId}'),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: AppColors.card(radius: 18),
+          child: Row(
+            children: [
+              UserAvatar(name: name, image: peer?.image, radius: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      kindLabel,
+                      style: TextStyle(
+                        color: AppColors.accent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (rating != null)
+                OutlinedButton.icon(
+                  key: ValueKey('ratingHubView-${entry.keyId}'),
+                  onPressed: () => _openTarget(args),
+                  icon: Icon(
+                    Icons.star_rounded,
+                    color: AppColors.accent,
+                    size: 18,
+                  ),
+                  label: Text('${rating.rating}/5'),
+                )
+              else
+                ElevatedButton.icon(
+                  key: ValueKey('ratingHubRate-${entry.keyId}'),
+                  onPressed: () => _openTarget(args),
+                  icon: const Icon(Icons.star_outline_rounded, size: 18),
+                  label: const Text('Rate'),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
   Widget _buildNoSessionState() {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(PageFrame.margin),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
           padding: const EdgeInsets.all(24),
           decoration: AppColors.card(radius: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.star_outline_rounded,
                 color: AppColors.accent,
                 size: 48,
               ),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 'Rate After a Completed Session',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -273,8 +475,8 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Open a completed learning session from My Sessions to leave a 1–5 star rating and feedback for your swap partner.',
+              Text(
+                'Once a swap request is accepted or a learning session finishes, you can leave a 1–5 star rating and feedback for your partner here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: AppColors.textSecondary,
@@ -293,9 +495,20 @@ class _RatingScreenState extends State<RatingScreen> {
                   label: const Text('Go to My Sessions'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
-                    foregroundColor: AppColors.textPrimary,
+                    foregroundColor: AppColors.onPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('ratingGoToRequestsButton'),
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(context, '/swap-requests'),
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  label: const Text('View My Requests'),
                 ),
               ),
             ],
@@ -305,30 +518,44 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
-  Widget _buildRatingBody(ScheduledSession session) {
-    final isCompleted = session.isCompletedAt(DateTime.now().toUtc());
+  Widget _buildRatingBody(RatingScreenArgs args) {
+    final session = args.session;
+    final swapRequest = args.swapRequest;
+    final isEligible = session != null
+        ? session.isCompletedAt(DateTime.now().toUtc())
+        : swapRequest!.status == SwapRequestStatus.accepted;
     final alreadyRated = _existingRating != null;
     final peerName = _peer?.name ?? 'Swap Partner';
     final canEdit =
-        isCompleted && !alreadyRated && !_isSubmitting && !_submitted;
+        isEligible && !alreadyRated && !_isSubmitting && !_submitted;
+    final heading = alreadyRated
+        ? (args.isSwap ? 'Your Swap Rating' : 'Your Session Rating')
+        : (args.isSwap
+              ? 'How was your swap with $peerName?'
+              : 'How was your session?');
+    final subtitle = session != null
+        ? _sessionDateSummary(session)
+        : '${swapRequest!.offeredSkill}  ↔  ${swapRequest.requestedSkill}';
+    final blockedNotice = session != null
+        ? 'This session has not finished yet. Come back after the session ends to submit your rating.'
+        : 'You can rate your partner once this swap request has been accepted.';
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: PageFrame.margin,
+        vertical: 12,
+      ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
           child: Column(
             children: [
-              const Icon(
-                Icons.star_half_rounded,
-                color: AppColors.accent,
-                size: 72,
-              ),
+              Icon(Icons.star_half_rounded, color: AppColors.accent, size: 72),
               const SizedBox(height: 16),
               Text(
-                alreadyRated ? 'Your Session Rating' : 'How was your session?',
+                heading,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
@@ -336,10 +563,10 @@ class _RatingScreenState extends State<RatingScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                _sessionDateSummary(session),
+                subtitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
+                style: TextStyle(
+                  fontSize: 12.5,
                   color: AppColors.textSecondary,
                 ),
               ),
@@ -360,7 +587,7 @@ class _RatingScreenState extends State<RatingScreen> {
                           UserSession.currentUser.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -373,11 +600,11 @@ class _RatingScreenState extends State<RatingScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Container(
                       padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.border,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.swap_horiz_rounded,
                         color: AppColors.primary,
                         size: 16,
@@ -397,7 +624,7 @@ class _RatingScreenState extends State<RatingScreen> {
                           peerName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -409,14 +636,14 @@ class _RatingScreenState extends State<RatingScreen> {
                 ],
               ),
               const SizedBox(height: 24),
-              if (!isCompleted && !alreadyRated) ...[
+              if (!isEligible && !alreadyRated) ...[
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: AppColors.card(radius: 14),
-                  child: const Text(
-                    'This session has not finished yet. Come back after the session ends to submit your rating.',
-                    key: ValueKey('ratingNotCompletedMessage'),
+                  child: Text(
+                    blockedNotice,
+                    key: const ValueKey('ratingNotCompletedMessage'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.accent, fontSize: 13),
                   ),
@@ -428,26 +655,36 @@ class _RatingScreenState extends State<RatingScreen> {
                 children: List.generate(5, (index) {
                   final starNumber = index + 1;
                   final isFilled = starNumber <= _rating;
-                  return Tooltip(
-                    message:
-                        '$starNumber ${starNumber == 1 ? 'star' : 'stars'}',
-                    child: InkResponse(
-                      key: ValueKey('ratingStar-$starNumber'),
-                      onTap: canEdit
-                          ? () => setState(() => _rating = starNumber)
-                          : null,
-                      radius: 26,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        child: Icon(
-                          isFilled
-                              ? Icons.star_rounded
-                              : Icons.star_outline_rounded,
-                          color: isFilled ? AppColors.accent : AppColors.border,
-                          size: 40,
+                  final label =
+                      '$starNumber ${starNumber == 1 ? 'star' : 'stars'}';
+                  return Semantics(
+                    button: true,
+                    selected: starNumber == _rating,
+                    label: label,
+                    excludeSemantics: true,
+                    onTap: canEdit
+                        ? () => setState(() => _rating = starNumber)
+                        : null,
+                    child: Tooltip(
+                      message: label,
+                      child: InkResponse(
+                        key: ValueKey('ratingStar-$starNumber'),
+                        onTap: canEdit
+                            ? () => setState(() => _rating = starNumber)
+                            : null,
+                        radius: 26,
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            isFilled
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: isFilled
+                                ? AppColors.accent
+                                : AppColors.border,
+                            size: 38,
+                          ),
                         ),
                       ),
                     ),
@@ -457,11 +694,11 @@ class _RatingScreenState extends State<RatingScreen> {
               const SizedBox(height: 10),
               Text(
                 alreadyRated
-                    ? 'You rated this session $_rating/5 — ${_getRatingFeedbackText()}'
+                    ? 'You rated this ${args.isSwap ? 'swap' : 'session'} $_rating/5 — ${_getRatingFeedbackText()}'
                     : _getRatingFeedbackText(),
                 key: const ValueKey('ratingLabelText'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.accent,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -481,20 +718,17 @@ class _RatingScreenState extends State<RatingScreen> {
                   enabled: canEdit,
                   maxLines: 4,
                   maxLength: SessionRating.maxCommentLength,
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
                   decoration: InputDecoration(
                     hintText: alreadyRated
                         ? 'No written comment was added.'
                         : 'Share optional feedback about what went well...',
-                    hintStyle: const TextStyle(
+                    hintStyle: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 13,
                     ),
                     border: InputBorder.none,
-                    counterStyle: const TextStyle(
+                    counterStyle: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
@@ -507,7 +741,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   _errorMessage!,
                   key: const ValueKey('ratingErrorMessage'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.error, fontSize: 13),
+                  style: TextStyle(color: AppColors.error, fontSize: 13),
                 ),
               ],
               const SizedBox(height: 24),
@@ -517,7 +751,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: AppColors.card(radius: 14),
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
@@ -525,7 +759,7 @@ class _RatingScreenState extends State<RatingScreen> {
                         color: AppColors.primary,
                         size: 20,
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Text(
                         'Rating submitted',
                         style: TextStyle(
@@ -555,22 +789,24 @@ class _RatingScreenState extends State<RatingScreen> {
                     ),
                     onPressed: canEdit ? _submitRating : null,
                     child: _isSubmitting
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 22,
                             height: 22,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.textPrimary,
+                              color: AppColors.onPrimary,
                             ),
                           )
                         : Text(
                             _errorMessage != null
                                 ? 'Retry Submit'
                                 : 'Submit Rating',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
+                              color: canEdit
+                                  ? AppColors.onPrimary
+                                  : AppColors.textSecondary,
                             ),
                           ),
                   ),
@@ -581,5 +817,35 @@ class _RatingScreenState extends State<RatingScreen> {
         ),
       ),
     );
+  }
+}
+
+class _HubEntry {
+  const _HubEntry.swap(SwapRequest request, {this.rating})
+    : swapRequest = request,
+      session = null;
+
+  const _HubEntry.session(ScheduledSession item, {this.rating})
+    : session = item,
+      swapRequest = null;
+
+  final SwapRequest? swapRequest;
+  final ScheduledSession? session;
+  final SessionRating? rating;
+
+  String get keyId => session != null
+      ? session!.id
+      : SessionRating.swapSessionId(swapRequest!.id);
+
+  String otherUid(String? myUid) {
+    if (session != null) {
+      return session!.participantUids.firstWhere(
+        (uid) => uid != myUid,
+        orElse: () => '',
+      );
+    }
+    return swapRequest!.senderUid == myUid
+        ? swapRequest!.receiverUid
+        : swapRequest!.senderUid;
   }
 }

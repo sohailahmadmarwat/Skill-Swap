@@ -60,7 +60,35 @@ void main() {
       expect(restored.rating, 5);
       expect(restored.comment, 'Clear explanations and great pacing.');
       expect(restored.createdAt, now);
+      expect(restored.isSwapRating, isFalse);
     });
+
+    test(
+      'swap rating helpers produce deterministic IDs and flag swap ratings',
+      () {
+        expect(SessionRating.swapSessionId('req-42'), 'swap_req-42');
+        expect(
+          SessionRating.swapDocumentId('req-42', 'uid-a'),
+          'swap_req-42_uid-a',
+        );
+        final swapRating = SessionRating(
+          id: SessionRating.swapDocumentId('req-42', 'uid-a'),
+          sessionId: SessionRating.swapSessionId('req-42'),
+          requestId: 'req-42',
+          reviewerUid: 'uid-a',
+          revieweeUid: 'uid-b',
+          rating: 5,
+          createdAt: now,
+        );
+        expect(swapRating.isSwapRating, isTrue);
+        final restored = SessionRating.fromFirestore(
+          swapRating.id,
+          swapRating.toFirestore(),
+        );
+        expect(restored.isSwapRating, isTrue);
+        expect(restored.requestId, 'req-42');
+      },
+    );
 
     test('omits optional comment when absent or empty', () {
       final rating = SessionRating(
@@ -159,6 +187,10 @@ void main() {
         () => service.submitSessionRating(sessionId: 'session-1', rating: 5),
         throwsStateError,
       );
+      expect(
+        () => service.submitSwapRating(requestId: 'request-1', rating: 5),
+        throwsStateError,
+      );
       expect(() => service.watchRatingsForStudent('uid-b'), throwsStateError);
       expect(() => service.watchMySubmittedRatings(), throwsStateError);
     });
@@ -184,6 +216,26 @@ void main() {
       expect(
         () => service.submitSessionRating(
           sessionId: 'session-1',
+          rating: 5,
+          comment: 'a' * 501,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => service.submitSwapRating(requestId: 'bad/id', rating: 5),
+        throwsArgumentError,
+      );
+      expect(
+        () => service.submitSwapRating(requestId: 'request-1', rating: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => service.submitSwapRating(requestId: 'request-1', rating: 6),
+        throwsArgumentError,
+      );
+      expect(
+        () => service.submitSwapRating(
+          requestId: 'request-1',
           rating: 5,
           comment: 'a' * 501,
         ),

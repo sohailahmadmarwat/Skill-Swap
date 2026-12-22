@@ -47,7 +47,7 @@ class ChatMicButton extends StatelessWidget {
             color: enabled ? AppColors.primary : AppColors.border,
             shape: BoxShape.circle,
           ),
-          child: const Icon(
+          child: Icon(
             Icons.mic_rounded,
             color: AppColors.textPrimary,
             size: 23,

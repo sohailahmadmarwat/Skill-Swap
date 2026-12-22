@@ -72,7 +72,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       builder: (context, _) {
         final items = _activity.notifications;
         if (items.isEmpty) {
-          return const Center(
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -81,7 +81,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   color: AppColors.textSecondary,
                   size: 44,
                 ),
-                SizedBox(height: 12),
+                const SizedBox(height: 12),
                 Text(
                   'No notifications yet',
                   style: TextStyle(color: AppColors.textSecondary),
@@ -124,10 +124,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           subtitle: Text(
             [if (isNew) 'New', ?item.detail, listTime(item.time)].join(' · '),
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12.5,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
           trailing: Icon(item.icon, color: AppColors.primary, size: 22),
           onTap: () => Navigator.pushNamed(

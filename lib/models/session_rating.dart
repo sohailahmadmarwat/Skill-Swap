@@ -15,9 +15,16 @@ class SessionRating {
   static const int minRating = 1;
   static const int maxRating = 5;
   static const int maxCommentLength = 500;
+  static const String swapSessionPrefix = 'swap_';
 
   static String documentId(String sessionId, String reviewerUid) =>
       '${sessionId}_$reviewerUid';
+
+  static String swapSessionId(String requestId) =>
+      '$swapSessionPrefix$requestId';
+
+  static String swapDocumentId(String requestId, String reviewerUid) =>
+      documentId(swapSessionId(requestId), reviewerUid);
 
   final String id;
   final String sessionId;
@@ -27,6 +34,8 @@ class SessionRating {
   final int rating;
   final String? comment;
   final DateTime createdAt;
+
+  bool get isSwapRating => sessionId == swapSessionId(requestId);
 
   factory SessionRating.fromFirestore(String id, Map<String, dynamic> data) {
     String readString(String key, {int maxLength = 128}) {

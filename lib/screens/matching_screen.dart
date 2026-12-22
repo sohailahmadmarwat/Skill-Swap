@@ -11,6 +11,7 @@ import '../theme/colors.dart';
 import '../widgets/connect_button.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
+import '../widgets/page_frame.dart';
 
 class MatchingScreen extends StatefulWidget {
   const MatchingScreen({
@@ -280,17 +281,10 @@ class _MatchingScreenState extends State<MatchingScreen> {
     return Scaffold(
       appBar: AppBar(
         elevation: 0,
-        title: const Text(
-          'Mutual Matches',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        title: const Text('Mutual Matches'),
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+          icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -307,10 +301,12 @@ class _MatchingScreenState extends State<MatchingScreen> {
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
+                      constraints: const BoxConstraints(
+                        maxWidth: PageFrame.maxWidth,
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
+                          horizontal: PageFrame.margin,
                           vertical: 12,
                         ),
                         child: Column(
@@ -322,7 +318,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                                 color: AppColors.accent.withValues(alpha: 0.15),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.auto_awesome,
                                 color: AppColors.accent,
                                 size: 28,
@@ -334,8 +330,8 @@ class _MatchingScreenState extends State<MatchingScreen> {
                                   ? "It's a Match!"
                                   : 'Find Your Skill Matches',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 26,
+                              style: TextStyle(
+                                fontSize: 22,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.textPrimary,
                                 letterSpacing: 0.5,
@@ -347,7 +343,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                                   ? 'You both have skills to exchange'
                                   : 'Students who teach what you want to learn and want what you teach',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textSecondary,
                               ),
@@ -408,8 +404,8 @@ class _MatchingScreenState extends State<MatchingScreen> {
     );
   }
 
-  Widget _buildLoadingNotice() => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 36),
+  Widget _buildLoadingNotice() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 36),
     child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
   );
 
@@ -420,7 +416,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
         Text(
           _loadError!,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textSecondary),
+          style: TextStyle(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
@@ -440,7 +436,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
     child: Column(
       children: [
-        const Icon(
+        Icon(
           Icons.people_outline_rounded,
           color: AppColors.textSecondary,
           size: 44,
@@ -449,7 +445,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
         Text(
           message,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
         ),
         if (actionLabel != null && onAction != null) ...[
           const SizedBox(height: 16),
@@ -457,7 +453,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
             onPressed: onAction,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -501,9 +497,9 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     color: AppColors.primary,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.swap_horiz_rounded,
-                    color: AppColors.textPrimary,
+                    color: AppColors.onPrimary,
                     size: 22,
                   ),
                 ),
@@ -522,7 +518,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
             decoration: AppColors.card(radius: 18),
             child: Column(
               children: [
-                const Text(
+                Text(
                   'Your skills match!',
                   style: TextStyle(
                     fontSize: 15,
@@ -559,13 +555,13 @@ class _MatchingScreenState extends State<MatchingScreen> {
               style: OutlinedButton.styleFrom(
                 backgroundColor: AppColors.surface,
                 foregroundColor: AppColors.textPrimary,
-                side: const BorderSide(color: AppColors.primary, width: 1.3),
+                side: BorderSide(color: AppColors.primary, width: 1.3),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
               onPressed: openProfile,
-              child: const Text(
+              child: Text(
                 'View Profile',
                 style: TextStyle(
                   fontSize: 14,
@@ -608,7 +604,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
@@ -620,7 +616,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
@@ -646,7 +642,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 13,
               fontWeight: FontWeight.w500,

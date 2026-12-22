@@ -202,7 +202,7 @@ class _RespondSheet extends StatelessWidget {
           children: [
             Text(
               NotificationText.request(name),
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -213,10 +213,7 @@ class _RespondSheet extends StatelessWidget {
             Text('You teach: ${request.requestedSkill}'),
             if (note.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text(
-                note,
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
+              Text(note, style: TextStyle(color: AppColors.textSecondary)),
             ],
             const SizedBox(height: 20),
             Row(

@@ -6,6 +6,7 @@ import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
+import '../widgets/page_frame.dart';
 
 // Screen 2: Login & Sign Up Screen (1 of 5 Fully Functional Screens)
 // Demonstrates: StatefulWidget, setState, TextEditingController, Form validation with
@@ -116,7 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
           backgroundColor: AppColors.surface,
           content: Text(
             'Welcome back, ${UserSession.currentUser.name}!',
-            style: const TextStyle(color: AppColors.accent),
+            style: TextStyle(color: AppColors.accent),
           ),
         ),
       );
@@ -266,7 +267,7 @@ class _LoginScreenState extends State<LoginScreen> {
             backgroundColor: AppColors.surface,
             content: Text(
               'Welcome back, ${UserSession.currentUser.name}!',
-              style: const TextStyle(color: AppColors.accent),
+              style: TextStyle(color: AppColors.accent),
             ),
           ),
         );
@@ -330,12 +331,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+      hintStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
       helperText: helperText,
-      helperStyle: const TextStyle(
-        color: AppColors.textSecondary,
-        fontSize: 12,
-      ),
+      helperStyle: TextStyle(color: AppColors.textSecondary, fontSize: 12),
       errorText: errorText,
       errorMaxLines: 2,
       prefixIcon: Icon(prefixIcon, color: AppColors.primary, size: 20),
@@ -345,19 +343,19 @@ class _LoginScreenState extends State<LoginScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.border, width: 1.2),
+        borderSide: BorderSide(color: AppColors.border, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.accent, width: 1.8),
+        borderSide: BorderSide(color: AppColors.accent, width: 1.8),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.error, width: 1.4),
+        borderSide: BorderSide(color: AppColors.error, width: 1.4),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.error, width: 1.8),
+        borderSide: BorderSide(color: AppColors.error, width: 1.8),
       ),
     );
   }
@@ -369,14 +367,14 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
             ),
           ),
           if (requiredField)
-            const Text(
+            Text(
               ' *',
               style: TextStyle(
                 color: AppColors.error,
@@ -394,10 +392,13 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          padding: const EdgeInsets.symmetric(
+            horizontal: PageFrame.margin,
+            vertical: 20,
+          ),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -414,8 +415,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             Text(
                               _isLogin ? 'Welcome Back' : 'Create Account',
-                              style: const TextStyle(
-                                fontSize: 28,
+                              style: TextStyle(
+                                fontSize: 22,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.textPrimary,
                                 letterSpacing: 0.4,
@@ -426,7 +427,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               _isLogin
                                   ? 'Sign in with your email to exchange skills.'
                                   : 'Create a free account to teach and learn skills.',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 color: AppColors.textSecondary,
                                 height: 1.35,
@@ -439,7 +440,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Container(
                         width: 58,
                         height: 58,
-                        decoration: BoxDecoration(shape: BoxShape.circle),
+                        decoration: const BoxDecoration(shape: BoxShape.circle),
                         child: ClipOval(
                           child: Image.asset(
                             'assets/images/logo.png',
@@ -549,7 +550,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           setState(() => _nameError = null);
                         }
                       },
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 15,
                       ),
@@ -564,7 +565,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextField(
                       controller: _deptController,
                       textInputAction: TextInputAction.next,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 15,
                       ),
@@ -587,7 +588,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         setState(() => _emailError = null);
                       }
                     },
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 15,
                     ),
@@ -613,7 +614,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onSubmitted: (_) {
                       if (!_isSubmitting) _submit();
                     },
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 15,
                     ),
@@ -681,7 +682,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             value: _rememberMe,
                                             activeColor: AppColors.primary,
                                             checkColor: AppColors.textPrimary,
-                                            side: const BorderSide(
+                                            side: BorderSide(
                                               color: AppColors.textSecondary,
                                               width: 1.5,
                                             ),
@@ -695,7 +696,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    const Text(
+                                    Text(
                                       'Keep me signed in',
                                       style: TextStyle(
                                         color: AppColors.textSecondary,
@@ -737,14 +738,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: AppColors.accent.withValues(alpha: 0.3),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(
                             Icons.verified_user_outlined,
                             color: AppColors.primary,
                             size: 18,
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'We will send a verification link to your email to keep SkillSwap safe.',
@@ -776,7 +777,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       onPressed: _isSubmitting ? null : _submit,
                       child: _isSubmitting
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
@@ -786,7 +787,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             )
                           : Text(
                               _isLogin ? 'Log In' : 'Create Free Account',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.textPrimary,
@@ -799,9 +800,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   if (_authService.supportsGoogleSignIn) ...[
                     Row(
                       children: [
-                        const Expanded(child: Divider(color: AppColors.border)),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 12),
+                        Expanded(child: Divider(color: AppColors.border)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Text(
                             'or continue quickly with',
                             style: TextStyle(
@@ -810,7 +811,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
-                        const Expanded(child: Divider(color: AppColors.border)),
+                        Expanded(child: Divider(color: AppColors.border)),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -839,14 +840,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           text: _isLogin
                               ? "New to SkillSwap? "
                               : "Already have an account? ",
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 14,
                           ),
                           children: [
                             TextSpan(
                               text: _isLogin ? 'Create Account' : 'Log In',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.accent,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
@@ -861,7 +862,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text(
+                      Text(
                         'By continuing you agree to our',
                         style: TextStyle(
                           color: AppColors.textSecondary,
@@ -916,7 +917,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(width: 8),
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/colors.dart';
+import 'page_frame.dart';
 
 /// Runs [initialize] before showing [child]. If it fails, the user sees a
 /// message and a retry button instead of a blank screen.
@@ -39,32 +40,34 @@ class _AppBootstrapState extends State<AppBootstrap> {
         theme: buildAppTheme(),
         // Not `home`: that adds a navigator, which would reset the web address
         // before the app has read which screen to open.
-        builder: (context, _) => Scaffold(
-          backgroundColor: AppColors.background,
-          body: Center(
-            child: !done
-                ? const CircularProgressIndicator(
-                    color: AppColors.accent,
-                    semanticsLabel: 'Starting SkillSwap',
-                  )
-                : Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'SkillSwap could not start. Check your internet '
-                          'connection, then try again.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _retry,
-                          child: const Text('Try again'),
-                        ),
-                      ],
+        builder: (context, _) => PageFrame(
+          child: Scaffold(
+            backgroundColor: AppColors.background,
+            body: Center(
+              child: !done
+                  ? CircularProgressIndicator(
+                      color: AppColors.accent,
+                      semanticsLabel: 'Starting SkillSwap',
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(PageFrame.margin),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'SkillSwap could not start. Check your internet '
+                            'connection, then try again.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: _retry,
+                            child: const Text('Try again'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       );

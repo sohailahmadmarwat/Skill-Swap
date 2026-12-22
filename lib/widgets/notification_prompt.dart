@@ -50,10 +50,10 @@ class NotificationPrompt extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
             Icon(Icons.notifications_active_outlined, color: AppColors.primary),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
                 'Know when someone replies, messages or calls you.',

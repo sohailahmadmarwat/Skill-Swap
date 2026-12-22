@@ -27,6 +27,7 @@ class Call {
     required this.offer,
     required this.answer,
     required this.createdAt,
+    this.reached = false,
   });
 
   factory Call.fromFirestore(String id, Map<String, dynamic> data) => Call(
@@ -40,6 +41,7 @@ class Call {
     answer: data['answer'] as String,
     // Null only in the local snapshot, before the server sets the time.
     createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+    reached: data['reached'] == true,
   );
 
   /// After this long without an answer, a call counts as missed.
@@ -54,6 +56,9 @@ class Call {
   final String offer;
   final String answer;
   final DateTime createdAt;
+
+  /// Set by the receiving phone once the call has arrived there.
+  final bool reached;
 
   /// False for a call left ringing because the caller's app closed.
   bool get isFresh =>
@@ -173,6 +178,19 @@ class CallService {
       // For example after a block. Ending the call matters more than the entry.
       debugPrint('Call entry not saved: $error');
       await document.update(finished);
+    }
+  }
+
+  /// Tells the caller this phone got the call, so they see "Ringing".
+  Future<void> markReached(String callId) async {
+    try {
+      await _calls.doc(callId).update({
+        'reached': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      // Only changes a label on the caller's screen.
+      debugPrint('Call not marked as reached: $error');
     }
   }
 

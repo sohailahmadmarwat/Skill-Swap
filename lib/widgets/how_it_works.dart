@@ -22,13 +22,13 @@ void showHowItWorks(BuildContext context) {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.help_outline_rounded,
                     color: AppColors.primary,
                     size: 24,
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'How SkillSwap Works',
                       style: TextStyle(
@@ -41,7 +41,7 @@ void showHowItWorks(BuildContext context) {
                   IconButton(
                     tooltip: 'Close guide',
                     onPressed: () => Navigator.pop(sheetContext),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
                       color: AppColors.textSecondary,
                     ),
@@ -49,7 +49,7 @@ void showHowItWorks(BuildContext context) {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Exchange knowledge in 3 simple steps — no money needed:',
                 style: TextStyle(
                   color: AppColors.textSecondary,
@@ -147,7 +147,7 @@ Widget _buildGuideStep({
         alignment: Alignment.center,
         child: Text(
           number,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
             fontSize: 14,
@@ -161,7 +161,7 @@ Widget _buildGuideStep({
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -170,7 +170,7 @@ Widget _buildGuideStep({
             const SizedBox(height: 3),
             Text(
               description,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 13,
                 height: 1.4,

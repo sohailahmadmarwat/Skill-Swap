@@ -45,7 +45,7 @@ class CountPill extends StatelessWidget {
       CountBadge.label(count),
       semanticsLabel: '${CountBadge.label(count)} unread',
       textAlign: TextAlign.center,
-      style: const TextStyle(
+      style: TextStyle(
         color: AppColors.background,
         fontSize: 11.5,
         fontWeight: FontWeight.bold,
