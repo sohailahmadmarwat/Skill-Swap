@@ -500,7 +500,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                     key: const ValueKey(
                                       'profileRateStudentButton',
                                     ),
-                                    onPressed: () => Navigator.pushNamed<bool>(
+                                    onPressed: () => Navigator.pushNamed(
                                       context,
                                       '/rating',
                                       arguments: RatingScreenArgs(
@@ -557,7 +557,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       } else if (action == 'rate') {
         final request = AppActivity.instance.requestWith(student.id);
         if (request != null && request.status == SwapRequestStatus.accepted) {
-          await Navigator.pushNamed<bool>(
+          await Navigator.pushNamed(
             context,
             '/rating',
             arguments: RatingScreenArgs(swapRequest: request, peer: student),

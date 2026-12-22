@@ -821,7 +821,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       }
       if (!mounted) return;
-      await Navigator.pushNamed<bool>(
+      await Navigator.pushNamed(
         context,
         '/rating',
         arguments: RatingScreenArgs(swapRequest: request, peer: peer),

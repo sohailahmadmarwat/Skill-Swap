@@ -167,7 +167,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   Future<void> _openRating(ScheduledSession session, Student? peer) async {
-    await Navigator.pushNamed<bool>(
+    await Navigator.pushNamed(
       context,
       '/rating',
       arguments: RatingScreenArgs(session: session, peer: peer),
