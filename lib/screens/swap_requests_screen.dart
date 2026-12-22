@@ -299,7 +299,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
       peer = null;
     }
     if (!mounted) return;
-    await Navigator.pushNamed<bool>(
+    await Navigator.pushNamed(
       context,
       '/rating',
       arguments: RatingScreenArgs(swapRequest: request, peer: peer),

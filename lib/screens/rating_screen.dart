@@ -261,7 +261,7 @@ class _RatingScreenState extends State<RatingScreen> {
   }
 
   Future<void> _openTarget(RatingScreenArgs args) async {
-    await Navigator.pushNamed<bool>(context, '/rating', arguments: args);
+    await Navigator.pushNamed(context, '/rating', arguments: args);
     if (mounted) setState(() {});
   }
 
