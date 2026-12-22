@@ -75,6 +75,9 @@ class UserPreferences extends ChangeNotifier {
 
   bool isFavorite(String? uid) => uid != null && _favoriteUids.contains(uid);
 
+  /// Saved students, most recently saved first.
+  List<String> get favoriteUids => _favoriteUids.toList().reversed.toList();
+
   Future<void> toggleFavorite(String uid) async {
     if (!_favoriteUids.add(uid)) _favoriteUids.remove(uid);
     await _persist();

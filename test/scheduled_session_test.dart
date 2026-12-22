@@ -67,6 +67,23 @@ void main() {
     expect(session.toFirestore(), sessionData());
   });
 
+  test('a pending proposal expires once its start time passes', () {
+    final pending = ScheduledSession.fromFirestore('session-id', sessionData());
+    final before = startsAt.subtract(const Duration(minutes: 1));
+    final after = startsAt.add(const Duration(minutes: 1));
+
+    expect(pending.isExpiredAt(before), isFalse);
+    expect(pending.isOpenProposalAt(before), isTrue);
+    expect(pending.isExpiredAt(after), isTrue);
+    expect(pending.isOpenProposalAt(after), isFalse);
+
+    final accepted = ScheduledSession.fromFirestore(
+      'session-id',
+      sessionData(overrides: {'status': 'accepted'}),
+    );
+    expect(accepted.isExpiredAt(after), isFalse);
+  });
+
   test('scheduled session model rejects malformed or unsafe data', () {
     final invalidOverrides = [
       {

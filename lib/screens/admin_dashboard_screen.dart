@@ -11,6 +11,7 @@ import '../models/swap_request.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/page_frame.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key, this.firestoreService});
@@ -148,11 +149,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: AppColors.border),
         ),
         title: Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
           ),
@@ -163,23 +164,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           children: [
             Text(
               subtitle,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: controller,
               maxLines: 3,
               maxLength: 500,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
               decoration: InputDecoration(
                 hintText: hintText,
-                hintStyle: const TextStyle(color: AppColors.textSecondary),
+                hintStyle: TextStyle(color: AppColors.textSecondary),
                 filled: true,
                 fillColor: AppColors.surface,
                 border: OutlineInputBorder(
@@ -199,7 +194,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               backgroundColor: destructive
                   ? AppColors.danger
                   : AppColors.primary,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
             ),
             onPressed: () {
               final text = controller.text.trim();
@@ -333,7 +328,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         if (snapshot.connectionState != ConnectionState.done) {
           return Scaffold(
             appBar: AppBar(title: const Text('Admin Security Center')),
-            body: const Center(
+            body: Center(
               child: CircularProgressIndicator(color: AppColors.accent),
             ),
           );
@@ -351,10 +346,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           appBar: AppBar(
             leading: IconButton(
               tooltip: 'Back',
-              icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+              icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
               onPressed: () => Navigator.pop(context),
             ),
-            title: const Row(
+            title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
@@ -362,8 +357,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   color: AppColors.primary,
                   size: 22,
                 ),
-                SizedBox(width: 8),
-                Text(
+                const SizedBox(width: 8),
+                const Text(
                   'Admin Security Center',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                 ),
@@ -402,21 +397,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       appBar: AppBar(title: const Text('Admin Security Center')),
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(PageFrame.margin),
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 440),
+            constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
             padding: const EdgeInsets.all(24),
             decoration: AppColors.card(radius: 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.shield_outlined,
-                  color: AppColors.error,
-                  size: 52,
-                ),
+                Icon(Icons.shield_outlined, color: AppColors.error, size: 52),
                 const SizedBox(height: 14),
-                const Text(
+                Text(
                   'Admin Access Restricted',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -426,7 +417,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'This dashboard is enforced by server-side Firebase Security Rules and is only accessible to authorized platform administrators.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -505,7 +496,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         Container(
           padding: const EdgeInsets.all(18),
           decoration: AppColors.card(radius: 18),
-          child: const Column(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -515,7 +506,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     color: AppColors.primary,
                     size: 20,
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
                     'Active Platform Security Controls',
                     style: TextStyle(
@@ -526,25 +517,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                 ],
               ),
-              SizedBox(height: 12),
-              _SecurityCheckRow('Server-enforced email verification gate'),
-              _SecurityCheckRow(
+              const SizedBox(height: 12),
+              const _SecurityCheckRow(
+                'Server-enforced email verification gate',
+              ),
+              const _SecurityCheckRow(
                 'Private users/{uid} isolated from publicProfiles',
               ),
-              _SecurityCheckRow(
+              const _SecurityCheckRow(
                 'Suspended accounts blocked on Firestore rules',
               ),
-              _SecurityCheckRow(
+              const _SecurityCheckRow(
                 'Mutual skill compatibility validated server-side',
               ),
-              _SecurityCheckRow(
+              const _SecurityCheckRow(
                 'Chat & scheduling locked to accepted participants',
               ),
-              _SecurityCheckRow(
+              const _SecurityCheckRow(
                 'Completed-session immutable ratings (1 per session)',
               ),
-              _SecurityCheckRow('Append-only immutable Admin Audit Trail'),
-              _SecurityCheckRow(
+              const _SecurityCheckRow(
+                'Append-only immutable Admin Audit Trail',
+              ),
+              const _SecurityCheckRow(
                 'Owner-scoped Storage uploads (image/*, <= 5 MiB)',
               ),
             ],
@@ -576,7 +571,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               const SizedBox(height: 10),
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
@@ -585,10 +580,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               const SizedBox(height: 2),
               Text(
                 label,
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
               ),
             ],
           ),
@@ -630,9 +622,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         Expanded(
           child: visibleReports.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
                     child: Text(
                       'No security reports in this view.',
                       style: TextStyle(color: AppColors.textSecondary),
@@ -667,7 +659,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                               const Spacer(),
                               Text(
                                 _formatDate(report.createdAt),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.textSecondary,
                                   fontSize: 11,
                                 ),
@@ -677,7 +669,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           const SizedBox(height: 10),
                           Text(
                             'Target: ${_displayName(report.targetUid)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
@@ -685,7 +677,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           ),
                           Text(
                             'Reported by: ${_displayName(report.reporterUid)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 12,
                             ),
@@ -693,7 +685,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           const SizedBox(height: 8),
                           Text(
                             report.reason,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 13,
                               height: 1.4,
@@ -703,7 +695,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             const SizedBox(height: 8),
                             Text(
                               'Resolution: ${report.resolutionNote}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.accent,
                                 fontSize: 12,
                               ),
@@ -781,28 +773,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
           child: TextField(
             controller: _userSearchController,
-            style: const TextStyle(color: AppColors.textPrimary),
+            style: TextStyle(color: AppColors.textPrimary),
             onChanged: (val) =>
                 setState(() => _userQuery = val.trim().toLowerCase()),
             decoration: InputDecoration(
               hintText: 'Search students by name, department, or UID...',
-              hintStyle: const TextStyle(
+              hintStyle: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 13,
               ),
-              prefixIcon: const Icon(Icons.search, color: AppColors.primary),
+              prefixIcon: Icon(Icons.search, color: AppColors.primary),
               filled: true,
               fillColor: AppColors.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.border),
+                borderSide: BorderSide(color: AppColors.border),
               ),
             ),
           ),
         ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     'No matching student profiles.',
                     style: TextStyle(color: AppColors.textSecondary),
@@ -838,7 +830,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                   children: [
                                     Text(
                                       student.name,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppColors.textPrimary,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15,
@@ -846,7 +838,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                     ),
                                     Text(
                                       student.department,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppColors.textSecondary,
                                         fontSize: 12,
                                       ),
@@ -866,7 +858,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             const SizedBox(height: 8),
                             Text(
                               'Suspension reason: ${suspension.reason}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.error,
                                 fontSize: 12,
                               ),
@@ -893,7 +885,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                   ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.danger,
-                                      foregroundColor: AppColors.textPrimary,
+                                      foregroundColor: AppColors.onPrimary,
                                     ),
                                     onPressed: _actionInFlight
                                         ? null
@@ -934,7 +926,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text(
+        Text(
           'Immutable Admin Audit Log',
           style: TextStyle(
             color: AppColors.textPrimary,
@@ -947,7 +939,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           Container(
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 14),
-            child: const Text(
+            child: Text(
               'No admin actions recorded yet.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
@@ -967,7 +959,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       const Spacer(),
                       Text(
                         _formatDate(log.createdAt),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 11,
                         ),
@@ -977,7 +969,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   const SizedBox(height: 6),
                   Text(
                     'Target: ${_displayName(log.targetId)}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -986,7 +978,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   const SizedBox(height: 4),
                   Text(
                     log.details,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 12.5,
                     ),
@@ -995,7 +987,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
             ),
         const SizedBox(height: 22),
-        const Text(
+        Text(
           'Session Ratings Moderation',
           style: TextStyle(
             color: AppColors.textPrimary,
@@ -1008,7 +1000,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           Container(
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 14),
-            child: const Text(
+            child: Text(
               'No session ratings submitted yet.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
@@ -1031,7 +1023,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           '${_displayName(rating.reviewerUid)} → ${_displayName(rating.revieweeUid)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1044,7 +1036,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     const SizedBox(height: 6),
                     Text(
                       rating.comment!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12.5,
                       ),
@@ -1096,19 +1088,12 @@ class _SecurityCheckRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          const Icon(
-            Icons.check_circle_rounded,
-            color: AppColors.primary,
-            size: 16,
-          ),
+          Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
           ),
         ],

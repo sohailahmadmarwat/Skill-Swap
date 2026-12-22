@@ -351,7 +351,7 @@ class _ImageAttachment extends StatelessWidget {
                     height: 190,
                     loading: const Center(child: CircularProgressIndicator()),
                     // Opening it tries again and explains the problem.
-                    fallback: const Center(
+                    fallback: Center(
                       child: Text(
                         'Photo not loaded. Tap to try again.',
                         textAlign: TextAlign.center,
@@ -485,7 +485,7 @@ class _VideoAttachment extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.play_circle_outline_rounded,
                   color: AppColors.textPrimary,
                   size: 52,
@@ -493,7 +493,7 @@ class _VideoAttachment extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Video · $details',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 12.5,
                   ),
@@ -623,7 +623,7 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: _toggle,
           icon: _loading
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
@@ -657,7 +657,7 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
               ? formatLength(_length)
               : 'Voice',
           semanticsLabel: 'Voice message, ${formatLength(_length)}',
-          style: const TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
         ),
       ],
     );
@@ -706,7 +706,7 @@ class _FileAttachment extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.description_outlined,
               color: AppColors.textPrimary,
               size: 30,
@@ -721,7 +721,7 @@ class _FileAttachment extends StatelessWidget {
                     attachment.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontWeight: FontWeight.w600,
                       fontSize: 13.5,
@@ -729,7 +729,7 @@ class _FileAttachment extends StatelessWidget {
                   ),
                   Text(
                     '${attachment.sizeLabel} · Tap to download',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 12,
                     ),

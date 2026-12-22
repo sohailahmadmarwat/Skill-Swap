@@ -60,3 +60,7 @@ START_HERE_ANTIGRAVITY.md
 docs/agent-kit/
 AGENTS.md
 CLAUDE.md
+
+# Local deploy caches
+.firebase/
+push/.wrangler/

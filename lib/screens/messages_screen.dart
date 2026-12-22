@@ -11,6 +11,7 @@ import '../theme/colors.dart';
 import '../utils/dates.dart';
 import '../utils/student_search.dart';
 import '../widgets/app_bottom_nav.dart';
+import '../widgets/app_search_field.dart';
 import '../widgets/count_badge.dart';
 import '../widgets/user_avatar.dart';
 
@@ -143,26 +144,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
     body: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: TextField(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: AppSearchField(
             controller: _searchController,
-            style: const TextStyle(color: AppColors.textPrimary),
+            hintText: 'Search conversations',
             onChanged: (value) =>
                 setState(() => _query = normalizeSearch(value)),
-            decoration: InputDecoration(
-              hintText: 'Search conversations',
-              prefixIcon: const Icon(Icons.search, color: AppColors.primary),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-            ),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: Icon(Icons.close, color: AppColors.textSecondary),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
           ),
         ),
         Expanded(child: _body()),
@@ -223,7 +220,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         _nameOf(other),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppColors.textPrimary,
           fontSize: 15.5,
           fontWeight: FontWeight.w600,
@@ -275,7 +272,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
           if (action != null) ...[const SizedBox(height: 14), action],
         ],

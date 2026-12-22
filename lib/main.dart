@@ -22,11 +22,14 @@ import 'screens/messages_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/rating_screen.dart';
 import 'screens/edit_profile_screen.dart';
+import 'screens/favorites_screen.dart';
 import 'screens/email_verification_screen.dart';
 import 'models/student.dart';
 import 'theme/app_theme.dart';
+import 'theme/colors.dart';
 import 'widgets/activity_listener.dart';
 import 'widgets/app_bootstrap.dart';
+import 'widgets/page_frame.dart';
 import 'widgets/verified_user_gate.dart';
 
 typedef SessionRestorer = Future<Student?> Function();
@@ -45,6 +48,7 @@ void main() {
   runApp(
     AppBootstrap(
       initialize: () async {
+        await ThemeController.instance.load();
         await Firebase.initializeApp(
           options: useFirebaseEmulators
               ? DefaultFirebaseOptions.currentPlatform.copyWith(
@@ -70,6 +74,8 @@ const _reopenable = {
   '/schedule',
   '/messages',
   '/notifications',
+  '/rating',
+  '/favorites',
   '/my-profile',
   '/edit-profile',
   '/account',
@@ -77,10 +83,49 @@ const _reopenable = {
 };
 
 // Root widget configuring MaterialApp, theme, and named routes.
-class SkillSwapApp extends StatelessWidget {
+class SkillSwapApp extends StatefulWidget {
   const SkillSwapApp({super.key, this.sessionRestorer});
 
   final SessionRestorer? sessionRestorer;
+
+  @override
+  State<SkillSwapApp> createState() => _SkillSwapAppState();
+}
+
+class _SkillSwapAppState extends State<SkillSwapApp>
+    with WidgetsBindingObserver {
+  SessionRestorer? get sessionRestorer => widget.sessionRestorer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ThemeController.instance.addListener(_onThemeChanged);
+  }
+
+  @override
+  void dispose() {
+    ThemeController.instance.removeListener(_onThemeChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() =>
+      ThemeController.instance.platformBrightnessChanged();
+
+  /// Screens read the palette directly, so every one of them is rebuilt, not
+  /// only those that depend on the Theme. Open screens stay where they are.
+  void _onThemeChanged() {
+    if (!mounted) return;
+    setState(() {});
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,17 +150,19 @@ class SkillSwapApp extends StatelessWidget {
           switch (name) {
             '/privacy' => MaterialPageRoute<void>(
               settings: RouteSettings(name: name),
-              builder: (_) => const LegalScreen.privacy(),
+              builder: (_) => const PageFrame(child: LegalScreen.privacy()),
             ),
             '/terms' => MaterialPageRoute<void>(
               settings: RouteSettings(name: name),
-              builder: (_) => const LegalScreen.terms(),
+              builder: (_) => const PageFrame(child: LegalScreen.terms()),
             ),
             _ => MaterialPageRoute<void>(
               settings: const RouteSettings(name: '/'),
-              builder: (_) => SplashScreen(
-                sessionRestorer: sessionRestorer,
-                reopen: _reopenable.contains(name) ? name : null,
+              builder: (_) => PageFrame(
+                child: SplashScreen(
+                  sessionRestorer: sessionRestorer,
+                  reopen: _reopenable.contains(name) ? name : null,
+                ),
               ),
             ),
           },
@@ -123,7 +170,7 @@ class SkillSwapApp extends StatelessWidget {
       },
 
       // Navigation: Named routes connecting all screens
-      routes: {
+      routes: PageFrame.all({
         '/': (context) => SplashScreen(sessionRestorer: sessionRestorer),
         '/login': (context) => const LoginScreen(),
         '/privacy': (context) => const LegalScreen.privacy(),
@@ -176,13 +223,15 @@ class SkillSwapApp extends StatelessWidget {
             ),
           );
         },
+        '/favorites': (context) =>
+            const VerifiedUserGate(child: FavoritesScreen()),
         '/edit-profile': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
         '/add-skill': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
         '/admin': (context) =>
             const VerifiedUserGate(child: AdminDashboardScreen()),
-      },
+      }),
     );
   }
 }

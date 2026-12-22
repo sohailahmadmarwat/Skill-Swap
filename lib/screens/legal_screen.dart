@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config/app_info.dart';
 import '../theme/colors.dart';
+import '../widgets/page_frame.dart';
 
 typedef LegalSection = ({String title, String body});
 
@@ -118,9 +119,14 @@ class LegalScreen extends StatelessWidget {
             ),
     ),
     body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      padding: const EdgeInsets.fromLTRB(
+        PageFrame.margin,
+        8,
+        PageFrame.margin,
+        32,
+      ),
       children: [
-        const Text(
+        Text(
           'Last updated $legalUpdated',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
@@ -130,7 +136,7 @@ class LegalScreen extends StatelessWidget {
             header: true,
             child: Text(
               section.title,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
@@ -140,7 +146,7 @@ class LegalScreen extends StatelessWidget {
           const SizedBox(height: 6),
           SelectableText(
             section.body,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textSecondary,
               fontSize: 14.5,
               height: 1.5,

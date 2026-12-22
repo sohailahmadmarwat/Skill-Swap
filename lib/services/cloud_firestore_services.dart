@@ -1445,6 +1445,95 @@ class CloudFirestoreService {
     return ratingId;
   }
 
+  /// Submits one immutable 1–5 star rating for an accepted swap request.
+  Future<String> submitSwapRating({
+    required String requestId,
+    required int rating,
+    String? comment,
+  }) async {
+    final uid = _requireAuthenticatedUid();
+    final validatedRequestId = _validatedDocumentId(requestId, 'requestId');
+    final sessionId = SessionRating.swapSessionId(validatedRequestId);
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(sessionId)) {
+      throw ArgumentError.value(
+        requestId,
+        'requestId',
+        'Must be a valid swap request ID.',
+      );
+    }
+    if (rating < SessionRating.minRating || rating > SessionRating.maxRating) {
+      throw ArgumentError.value(
+        rating,
+        'rating',
+        'Rating must be between ${SessionRating.minRating} and '
+            '${SessionRating.maxRating}.',
+      );
+    }
+    final cleanComment = comment?.trim();
+    if (cleanComment != null &&
+        cleanComment.length > SessionRating.maxCommentLength) {
+      throw ArgumentError.value(
+        comment,
+        'comment',
+        'Feedback must be ${SessionRating.maxCommentLength} characters or fewer.',
+      );
+    }
+
+    final requestDocument = _swapRequests.doc(validatedRequestId);
+    final ratingId = SessionRating.swapDocumentId(validatedRequestId, uid);
+    final ratingDocument = _sessionRatings.doc(ratingId);
+
+    await _firestore.runTransaction<void>((transaction) async {
+      final requestSnapshot = await transaction.get(requestDocument);
+      final requestData = requestSnapshot.data();
+      if (!requestSnapshot.exists || requestData == null) {
+        throw StateError('This swap request does not exist.');
+      }
+      final request = SwapRequest.fromFirestore(
+        requestSnapshot.id,
+        requestData,
+      );
+      if (request.senderUid != uid && request.receiverUid != uid) {
+        throw StateError('Only swap participants can rate this swap.');
+      }
+      if (request.status != SwapRequestStatus.accepted) {
+        throw StateError('Only accepted swaps can be rated.');
+      }
+
+      final existingRating = await transaction.get(ratingDocument);
+      if (existingRating.exists) {
+        throw StateError('You have already rated this swap.');
+      }
+
+      final revieweeUid = request.senderUid == uid
+          ? request.receiverUid
+          : request.senderUid;
+
+      transaction.set(ratingDocument, {
+        'sessionId': sessionId,
+        'requestId': request.id,
+        'reviewerUid': uid,
+        'revieweeUid': revieweeUid,
+        'rating': rating,
+        if (cleanComment != null && cleanComment.isNotEmpty)
+          'comment': cleanComment,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    return ratingId;
+  }
+
+  Future<SessionRating?> getSwapRating({
+    required String requestId,
+    String? reviewerUid,
+  }) => getSessionRating(
+    sessionId: SessionRating.swapSessionId(
+      _validatedDocumentId(requestId, 'requestId'),
+    ),
+    reviewerUid: reviewerUid,
+  );
+
   Future<SessionRating?> getSessionRating({
     required String sessionId,
     String? reviewerUid,

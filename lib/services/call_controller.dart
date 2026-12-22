@@ -27,6 +27,10 @@ abstract class CallController extends ChangeNotifier {
   bool get speakerOn;
   bool get canSwitchSpeaker;
 
+  /// True once the other phone has received the call and is ringing. Until
+  /// then the caller sees "Calling", not "Ringing".
+  bool get peerReached => true;
+
   bool get canShareScreen => false;
   bool get sharingScreen => false;
   bool get peerSharingScreen => false;
@@ -50,11 +54,23 @@ const _turnUrl = String.fromEnvironment('TURN_URL');
 const _turnUsername = String.fromEnvironment('TURN_USERNAME');
 const _turnCredential = String.fromEnvironment('TURN_CREDENTIAL');
 
+/// Android options that bypass vendor MediaCodec hardware encoders/decoders,
+/// which on some phones mishandle full/limited YUV colour ranges and cause
+/// harsh high contrast. Passing both `forceSWCodec: true` and an empty
+/// `forceSWCodecList` ensures `flutter_webrtc` advertises and uses only the
+/// built-in software codecs (VP8/VP9/AV1) instead of falling back to hardware
+/// H.264.
+const androidWebRtcOptions = <String, dynamic>{
+  'forceSWCodec': true,
+  'forceSWCodecList': <String>[],
+};
+
 /// STUN is enough on most networks. Some school and mobile networks block
 /// direct connections and need a TURN relay, set at build time.
 Map<String, dynamic> get _rtcConfiguration => {
   'iceServers': [
     {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
     if (_turnUrl.isNotEmpty)
       {
         'urls': _turnUrl,
@@ -65,10 +81,10 @@ Map<String, dynamic> get _rtcConfiguration => {
 };
 
 /// Video normally starts small and blurred and takes many seconds to improve.
-/// This starts it at 1 Mbps. A slower connection is still noticed within about
-/// a second and the picture adapts to it.
+/// This starts it at 600 kbps, enough for a clear face. A slower connection is
+/// still noticed within about a second and the picture adapts to it.
 String startSharp(String sdp) {
-  const start = 'x-google-start-bitrate=1000';
+  const start = 'x-google-start-bitrate=600';
   final lines = sdp.split('\r\n');
   final codecs = {
     for (final line in lines)
@@ -90,6 +106,52 @@ String startSharp(String sdp) {
         'a=fmtp:$codec $start',
     ],
   ].join('\r\n');
+}
+
+/// Returns the outgoing bitrate (bits/s) of the active ICE candidate pair, or
+/// null when WebRTC has not measured one yet.
+num? availableOutgoingBitrate(Iterable<StatsReport> reports) {
+  num? fallback;
+  for (final report in reports) {
+    if (report.type != 'candidate-pair') continue;
+    final speed = report.values['availableOutgoingBitrate'];
+    if (speed is! num || speed <= 0) continue;
+    if (report.values['state'] == 'succeeded' &&
+        report.values['nominated'] != false) {
+      return speed;
+    }
+    fallback ??= speed;
+  }
+  return fallback;
+}
+
+/// How the camera is sent. A smaller picture that gets enough data looks
+/// clearer than a large one that does not, so the size follows the connection.
+/// 24 pictures a second also give the camera more light than 30 do.
+enum CameraQuality {
+  high(720, 24, 1200000),
+  good(540, 24, 800000),
+  low(360, 20, 400000),
+  poor(270, 15, 200000);
+
+  const CameraQuality(this.shortSide, this.framesPerSecond, this.maxBitrate);
+
+  final int shortSide;
+  final int framesPerSecond;
+  final int maxBitrate;
+
+  double scaleFor(double cameraShortSide) =>
+      math.max(1, cameraShortSide / shortSide);
+
+  /// Going back up needs some room, so it does not switch back and forth.
+  static CameraQuality forSpeed(num bitsPerSecond, CameraQuality now) {
+    bool fits(CameraQuality quality, int stay, int enter) =>
+        bitsPerSecond >= (now.index <= quality.index ? stay : enter);
+    if (fits(high, 1000000, 1300000)) return high;
+    if (fits(good, 500000, 650000)) return good;
+    if (fits(low, 250000, 350000)) return low;
+    return poor;
+  }
 }
 
 /// How a shared screen is sent. Slower connections get fewer pictures rather
@@ -167,6 +229,7 @@ class WebRtcCallController extends CallController {
   bool _started = false;
   bool _ringingStopped = false;
   bool _disposed = false;
+  bool _peerReached = false;
 
   RTCPeerConnection? _peer;
   MediaStream? _localStream;
@@ -179,7 +242,8 @@ class WebRtcCallController extends CallController {
   RTCDataChannel? _screenChannel;
   bool _peerSharingScreen = false;
   bool _screenBusy = false;
-  Timer? _screenTimer;
+  Timer? _qualityTimer;
+  CameraQuality _cameraQuality = CameraQuality.good;
   ScreenQuality? _screenQuality;
   StreamSubscription<Call?>? _statusSubscription;
   StreamSubscription<CallCandidate>? _candidateSubscription;
@@ -191,6 +255,8 @@ class WebRtcCallController extends CallController {
 
   @override
   CallPhase get phase => _phase;
+  @override
+  bool get peerReached => _incoming != null || _peerReached;
   @override
   String get endMessage => _endMessage;
   @override
@@ -252,10 +318,14 @@ class WebRtcCallController extends CallController {
   Widget? buildLocalVideo() {
     final renderer = _localRenderer;
     if (!video || renderer == null || _cameraOff || sharingScreen) return null;
-    return RTCVideoView(
-      renderer,
-      mirror: true,
-      objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+    return ColoredBox(
+      color: const Color(0xFF000000),
+      child: RTCVideoView(
+        renderer,
+        mirror: true,
+        filterQuality: FilterQuality.medium,
+        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      ),
     );
   }
 
@@ -265,15 +335,18 @@ class WebRtcCallController extends CallController {
     if (!video || renderer == null || _phase != CallPhase.connected) {
       return null;
     }
-    return OrientationBuilder(
-      // A shared screen is shown whole, so nothing at the edges is lost. So is
-      // a phone camera on a wide screen, where filling it shows half a face.
-      builder: (context, orientation) => RTCVideoView(
-        renderer,
-        filterQuality: FilterQuality.medium,
-        objectFit: _peerSharingScreen || orientation == Orientation.landscape
-            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-            : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+    return ColoredBox(
+      color: const Color(0xFF000000),
+      child: OrientationBuilder(
+        // A shared screen is shown whole, so nothing at the edges is lost. So is
+        // a phone camera on a wide screen, where filling it shows half a face.
+        builder: (context, orientation) => RTCVideoView(
+          renderer,
+          filterQuality: FilterQuality.medium,
+          objectFit: _peerSharingScreen || orientation == Orientation.landscape
+              ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
+              : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+        ),
       ),
     );
   }
@@ -286,6 +359,9 @@ class WebRtcCallController extends CallController {
     _stopRinging();
     _setPhase(CallPhase.preparing);
     try {
+      if (DeviceBridge.isAndroid) {
+        await WebRTC.initialize(options: androidWebRtcOptions);
+      }
       _localStream = await navigator.mediaDevices.getUserMedia({
         'audio': true,
         'video': video
@@ -293,7 +369,7 @@ class WebRtcCallController extends CallController {
                 'facingMode': 'user',
                 'width': {'ideal': 1280},
                 'height': {'ideal': 720},
-                'frameRate': {'ideal': 30},
+                'frameRate': {'ideal': 24},
               }
             : false,
       });
@@ -360,6 +436,12 @@ class WebRtcCallController extends CallController {
             unawaited(_ignoreErrors(WakelockPlus.enable()));
             _applySpeaker();
             if (!sharingScreen) unawaited(_ignoreErrors(_sendCamera()));
+            if (video) {
+              _qualityTimer ??= Timer.periodic(
+                const Duration(seconds: 4),
+                (_) => unawaited(_ignoreErrors(_adaptQuality())),
+              );
+            }
           case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
             // Often recovers by itself, for example when changing network.
             _setPhase(CallPhase.connecting);
@@ -459,21 +541,20 @@ class WebRtcCallController extends CallController {
     };
     await sender.replaceTrack(track);
     await _ignoreErrors(_sendScreen(ScreenQuality.full));
-    _screenTimer?.cancel();
-    _screenTimer = Timer.periodic(
-      const Duration(seconds: 4),
-      (_) => unawaited(_ignoreErrors(_adaptScreen())),
-    );
     _announceScreen();
     notifyListeners();
   }
 
-  Future<void> _sendCamera() async => _tune(
-    maxBitrate: 2500000,
-    maxFramerate: 30,
-    scaleDownBy: 1,
-    prefer: RTCDegradationPreference.BALANCED,
-  );
+  Future<void> _sendCamera() async {
+    final camera = _localStream?.getVideoTracks();
+    if (camera == null || camera.isEmpty) return;
+    await _tune(
+      maxBitrate: _cameraQuality.maxBitrate,
+      maxFramerate: _cameraQuality.framesPerSecond,
+      scaleDownBy: _cameraQuality.scaleFor(_shortSide(camera.first) ?? 720),
+      prefer: RTCDegradationPreference.BALANCED,
+    );
+  }
 
   /// Text must stay readable when the shared screen changes. The normal video
   /// settings keep the movement smooth and blur the picture instead, so this
@@ -491,29 +572,35 @@ class WebRtcCallController extends CallController {
 
   double _screenShortSide() {
     if (kIsWeb) {
-      final settings = _screenStream!.getVideoTracks().first.getSettings();
-      final width = settings['width'], height = settings['height'];
-      return width is num && height is num
-          ? math.min(width, height).toDouble()
-          : 1080;
+      return _shortSide(_screenStream!.getVideoTracks().first) ?? 1080;
     }
     final views = WidgetsBinding.instance.platformDispatcher.views;
     return views.isEmpty ? 1080 : views.first.physicalSize.shortestSide;
   }
 
-  Future<void> _adaptScreen() async {
+  static double? _shortSide(MediaStreamTrack track) {
+    final settings = track.getSettings();
+    final width = settings['width'], height = settings['height'];
+    return width is num && height is num
+        ? math.min(width, height).toDouble()
+        : null;
+  }
+
+  Future<void> _adaptQuality() async {
     final peer = _peer;
-    if (peer == null || !sharingScreen) return;
-    for (final report in await peer.getStats()) {
-      final speed = report.values['availableOutgoingBitrate'];
-      if (report.type != 'candidate-pair' || speed is! num || speed <= 0) {
-        continue;
-      }
+    if (peer == null) return;
+    final speed = availableOutgoingBitrate(await peer.getStats());
+    if (speed == null) return;
+    if (sharingScreen) {
       await _sendScreen(
         ScreenQuality.forSpeed(speed, _screenQuality ?? ScreenQuality.full),
       );
       return;
     }
+    final quality = CameraQuality.forSpeed(speed, _cameraQuality);
+    if (quality == _cameraQuality) return;
+    _cameraQuality = quality;
+    await _sendCamera();
   }
 
   Future<void> _tune({
@@ -538,7 +625,6 @@ class WebRtcCallController extends CallController {
   Future<void> _stopScreen() async {
     final stream = _screenStream;
     _screenStream = null;
-    _screenTimer?.cancel();
     _screenQuality = null;
     if (!_over) {
       final camera = _localStream?.getVideoTracks();
@@ -566,6 +652,7 @@ class WebRtcCallController extends CallController {
     }
     final offer = await _peer!.createOffer();
     await _peer!.setLocalDescription(offer);
+    if (video && !sharingScreen) unawaited(_ignoreErrors(_sendCamera()));
     if (_over) return;
     final callId = await _calls.createCall(
       requestId: requestId,
@@ -600,6 +687,7 @@ class WebRtcCallController extends CallController {
     );
     final answer = await _peer!.createAnswer();
     await _peer!.setLocalDescription(answer);
+    if (video && !sharingScreen) unawaited(_ignoreErrors(_sendCamera()));
     if (_over) return;
     await _calls.answerCall(call.id, answer.sdp!);
     _setPhase(CallPhase.connecting);
@@ -610,6 +698,10 @@ class WebRtcCallController extends CallController {
   void _watchStatus(String callId) {
     _statusSubscription = _calls.watchCall(callId).listen((call) {
       if (call == null || _over) return;
+      if (call.reached && !_peerReached) {
+        _peerReached = true;
+        notifyListeners();
+      }
       if (call.status == CallStatus.active &&
           _incoming == null &&
           !_remoteReady &&
@@ -731,6 +823,7 @@ class WebRtcCallController extends CallController {
   Future<void> _release() async {
     _ringTimer?.cancel();
     _connectTimer?.cancel();
+    _qualityTimer?.cancel();
     final local = _localStream;
     final peer = _peer;
     final channel = _screenChannel;

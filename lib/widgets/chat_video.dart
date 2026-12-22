@@ -108,7 +108,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     'This video could not be played here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textPrimary),
@@ -121,7 +121,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                   ?widget.failure,
                 ],
               )
-            : const CircularProgressIndicator(
+            : CircularProgressIndicator(
                 color: AppColors.textPrimary,
                 semanticsLabel: 'Loading video',
               ),
@@ -188,7 +188,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                         ? formatLength(value.position)
                         : '${formatLength(value.position)} / '
                               '${formatLength(length)}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 12.5,
                     ),

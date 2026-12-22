@@ -10,6 +10,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
+import '../widgets/page_frame.dart';
 
 // Screen 8: Send Swap Request Screen ("Request / Connect")
 // Demonstrates: StatefulWidget, TextEditingController, UserAvatar fallback,
@@ -260,7 +261,7 @@ class _RequestScreenState extends State<RequestScreen> {
     required ValueChanged<String?>? onChanged,
   }) {
     if (choices.isEmpty) {
-      return const Text(
+      return Text(
         'No compatible skill listed',
         style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
       );
@@ -282,7 +283,7 @@ class _RequestScreenState extends State<RequestScreen> {
           isExpanded: true,
           dropdownColor: AppColors.surface,
           iconEnabledColor: accent,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -304,17 +305,10 @@ class _RequestScreenState extends State<RequestScreen> {
     centerTitle: true,
     leading: IconButton(
       tooltip: 'Back',
-      icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+      icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
       onPressed: _leave,
     ),
-    title: const Text(
-      'Send Swap Request',
-      style: TextStyle(
-        color: AppColors.textPrimary,
-        fontSize: 18,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
+    title: const Text('Send Swap Request'),
   );
 
   @override
@@ -327,13 +321,13 @@ class _RequestScreenState extends State<RequestScreen> {
         appBar: _buildAppBar(),
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(PageFrame.margin),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.swap_horiz_rounded,
                     color: AppColors.textSecondary,
                     size: 42,
@@ -342,7 +336,7 @@ class _RequestScreenState extends State<RequestScreen> {
                   Text(
                     availabilityMessage,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 14,
                       height: 1.45,
@@ -353,7 +347,7 @@ class _RequestScreenState extends State<RequestScreen> {
                     Text(
                       'Their profile is from an older version of SkillSwap. Ask them to sign in once, then try again.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12.5,
                         height: 1.4,
@@ -367,7 +361,7 @@ class _RequestScreenState extends State<RequestScreen> {
                           Navigator.pushReplacementNamed(context, '/match'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
-                        foregroundColor: AppColors.textPrimary,
+                        foregroundColor: AppColors.onPrimary,
                       ),
                       icon: const Icon(Icons.auto_awesome_outlined, size: 18),
                       label: const Text('View Ready Matches'),
@@ -425,7 +419,12 @@ class _RequestScreenState extends State<RequestScreen> {
         appBar: _buildAppBar(),
         // Primary action pinned to the bottom so it stays within thumb reach.
         bottomNavigationBar: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          minimum: const EdgeInsets.fromLTRB(
+            PageFrame.margin,
+            8,
+            PageFrame.margin,
+            12,
+          ),
           child: _buildSubmitBar(
             requestStudent,
             offeredChoices,
@@ -434,7 +433,7 @@ class _RequestScreenState extends State<RequestScreen> {
           ),
         ),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(PageFrame.margin),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -456,7 +455,7 @@ class _RequestScreenState extends State<RequestScreen> {
                         children: [
                           Text(
                             requestStudent.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -465,7 +464,7 @@ class _RequestScreenState extends State<RequestScreen> {
                           const SizedBox(height: 2),
                           Text(
                             requestStudent.department,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 12,
                             ),
@@ -473,7 +472,7 @@ class _RequestScreenState extends State<RequestScreen> {
                           const SizedBox(height: 8),
                           // Tags row
                           if (tags.isEmpty)
-                            const Text(
+                            Text(
                               'No teaching skills listed',
                               style: TextStyle(
                                 color: AppColors.textSecondary,
@@ -497,7 +496,7 @@ class _RequestScreenState extends State<RequestScreen> {
                                   ),
                                   child: Text(
                                     skill,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: AppColors.accent,
                                       fontSize: 10,
                                       fontWeight: FontWeight.w500,
@@ -523,7 +522,7 @@ class _RequestScreenState extends State<RequestScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // You will teach
-                    const Text(
+                    Text(
                       'You will teach',
                       style: TextStyle(
                         color: AppColors.textSecondary,
@@ -550,7 +549,7 @@ class _RequestScreenState extends State<RequestScreen> {
                     const SizedBox(height: 18),
 
                     // You will learn
-                    const Text(
+                    Text(
                       'You will learn',
                       style: TextStyle(
                         color: AppColors.textSecondary,
@@ -576,9 +575,9 @@ class _RequestScreenState extends State<RequestScreen> {
                     ),
                     if (offeredChoices.isEmpty || requestedChoices.isEmpty) ...[
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'No mutual skill exchange is available from the current profiles.',
-                        key: ValueKey('noCompatibleSkills'),
+                        key: const ValueKey('noCompatibleSkills'),
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
@@ -598,7 +597,7 @@ class _RequestScreenState extends State<RequestScreen> {
               const SizedBox(height: 24),
 
               // Personal Message Label
-              const Text(
+              Text(
                 'Add a personal message (optional)',
                 style: TextStyle(
                   color: AppColors.textPrimary,
@@ -625,11 +624,11 @@ class _RequestScreenState extends State<RequestScreen> {
                       maxLines: 4,
                       maxLength: 500,
                       enabled: !_isSubmitting && !_submitted,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 13,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Write a note introducing yourself...',
                         hintStyle: TextStyle(
                           color: AppColors.textSecondary,
@@ -651,7 +650,7 @@ class _RequestScreenState extends State<RequestScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.error_outline,
                       color: AppColors.error,
                       size: 18,
@@ -662,10 +661,7 @@ class _RequestScreenState extends State<RequestScreen> {
                       child: Text(
                         _validationError ?? _submissionError!,
                         key: const ValueKey('requestErrorMessage'),
-                        style: const TextStyle(
-                          color: AppColors.error,
-                          fontSize: 13,
-                        ),
+                        style: TextStyle(color: AppColors.error, fontSize: 13),
                       ),
                     ),
                   ],
@@ -680,7 +676,7 @@ class _RequestScreenState extends State<RequestScreen> {
                     children: [
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.check_circle_outline,
                             color: AppColors.primary,
                             semanticLabel: 'Sent',
@@ -690,7 +686,7 @@ class _RequestScreenState extends State<RequestScreen> {
                             child: Text(
                               'Your swap request was sent to ${requestStudent.name}.',
                               key: const ValueKey('requestSuccessMessage'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.accent,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -700,10 +696,10 @@ class _RequestScreenState extends State<RequestScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      const Row(
+                      Row(
                         children: [
-                          StatusBadge(AppStatus.pending),
-                          SizedBox(width: 8),
+                          const StatusBadge(AppStatus.pending),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Waiting for them to accept. You can follow it in My Requests.',
@@ -779,7 +775,7 @@ class _RequestScreenState extends State<RequestScreen> {
                     )
                   : null,
               child: _isSubmitting
-                  ? const Row(
+                  ? Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         SizedBox(
@@ -791,7 +787,7 @@ class _RequestScreenState extends State<RequestScreen> {
                             semanticsLabel: 'Sending request',
                           ),
                         ),
-                        SizedBox(width: 10),
+                        const SizedBox(width: 10),
                         Text(
                           'Sending...',
                           style: TextStyle(

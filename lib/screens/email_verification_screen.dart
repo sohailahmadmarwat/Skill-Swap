@@ -7,6 +7,7 @@ import '../models/student.dart';
 import '../models/user_session.dart';
 import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
+import '../widgets/page_frame.dart';
 
 class EmailVerificationScreen extends StatefulWidget {
   const EmailVerificationScreen({
@@ -166,9 +167,9 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(PageFrame.margin),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
+              constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -179,18 +180,18 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.mark_email_unread_outlined,
                       color: AppColors.primary,
                       size: 56,
                     ),
                     const SizedBox(height: 20),
-                    const Text(
+                    Text(
                       'Check your inbox',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: AppColors.textPrimary,
-                        fontSize: 24,
+                        fontSize: 22,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -198,7 +199,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                     Text(
                       'Verify $email to set up your profile and continue. Check your inbox, or request a new verification email below.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textSecondary,
                         height: 1.5,
                       ),

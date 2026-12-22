@@ -6,19 +6,27 @@ import '../theme/colors.dart';
 /// Every status pairs a colour with an icon AND a word, so meaning never
 /// depends on colour alone.
 enum AppStatus {
-  sending('Sending', Icons.schedule_send_outlined, AppColors.textSecondary),
-  pending('Pending', Icons.hourglass_top_rounded, AppColors.accent),
-  accepted('Accepted', Icons.check_circle_outline, AppColors.textPrimary),
-  declined('Declined', Icons.cancel_outlined, AppColors.error),
-  cancelled('Cancelled', Icons.block_outlined, AppColors.textSecondary),
-  completed('Completed', Icons.task_alt_rounded, AppColors.textSecondary);
+  sending('Sending', Icons.schedule_send_outlined, _secondary),
+  pending('Pending', Icons.hourglass_top_rounded, _accent),
+  expired('Expired', Icons.timer_off_outlined, _secondary),
+  accepted('Accepted', Icons.check_circle_outline, _primary),
+  declined('Declined', Icons.cancel_outlined, _error),
+  cancelled('Cancelled', Icons.block_outlined, _secondary),
+  completed('Completed', Icons.task_alt_rounded, _secondary);
 
-  const AppStatus(this.label, this.icon, this.color);
+  const AppStatus(this.label, this.icon, this._color);
 
   final String label;
   final IconData icon;
-  final Color color;
+  final Color Function() _color;
+
+  Color get color => _color();
 }
+
+Color _secondary() => AppColors.textSecondary;
+Color _accent() => AppColors.accent;
+Color _primary() => AppColors.textPrimary;
+Color _error() => AppColors.error;
 
 class StatusBadge extends StatelessWidget {
   const StatusBadge(this.status, {super.key, this.labelOverride});

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/conversation.dart';
 import '../models/scheduled_session.dart';
+import '../models/session_rating.dart';
 import '../models/swap_request.dart';
 import '../utils/dates.dart';
 import 'call_service.dart';
@@ -47,6 +48,7 @@ class AppActivity extends ChangeNotifier {
   List<ScheduledSession> _sessions = const [];
   List<Conversation> _conversations = const [];
   List<Call> _missedCalls = const [];
+  List<SessionRating> _ratings = const [];
   DateTime? _seenAt;
   bool _seenLoaded = false;
 
@@ -62,6 +64,7 @@ class AppActivity extends ChangeNotifier {
     _sessions = const [];
     _conversations = const [];
     _missedCalls = const [];
+    _ratings = const [];
     _seenAt = null;
     _seenLoaded = false;
     notifyListeners();
@@ -73,12 +76,14 @@ class AppActivity extends ChangeNotifier {
     List<ScheduledSession>? sessions,
     List<Conversation>? conversations,
     List<Call>? missedCalls,
+    List<SessionRating>? ratings,
   }) {
     _incoming = incoming ?? _incoming;
     _outgoing = outgoing ?? _outgoing;
     _sessions = sessions ?? _sessions;
     _conversations = conversations ?? _conversations;
     _missedCalls = missedCalls ?? _missedCalls;
+    _ratings = ratings ?? _ratings;
     notifyListeners();
   }
 
@@ -122,6 +127,69 @@ class AppActivity extends ChangeNotifier {
         .where((item) => seen == null || item.time.isAfter(seen))
         .length;
   }
+
+  /// Live average rating and count for [uid] from persisted session ratings.
+  RatingSummary ratingSummaryFor(String? uid) {
+    if (uid == null || uid.isEmpty) {
+      return const RatingSummary(average: 0, count: 0);
+    }
+    return RatingSummary.fromRatings(
+      _ratings.where((item) => item.revieweeUid == uid),
+    );
+  }
+
+  /// Ratings submitted by the signed-in user, newest first.
+  List<SessionRating> get mySubmittedRatings => _uid == null
+      ? const []
+      : _ratings
+            .where((item) => item.reviewerUid == _uid)
+            .toList(growable: false);
+
+  SessionRating? myRatingForSession(String sessionId) {
+    if (_uid == null) return null;
+    return _ratings
+        .where(
+          (item) => item.reviewerUid == _uid && item.sessionId == sessionId,
+        )
+        .firstOrNull;
+  }
+
+  SessionRating? myRatingForSwap(String requestId) =>
+      myRatingForSession(SessionRating.swapSessionId(requestId));
+
+  /// Accepted swaps involving the signed-in user, newest first.
+  List<SwapRequest> get acceptedSwaps {
+    final byId = <String, SwapRequest>{};
+    for (final item in [..._incoming, ..._outgoing]) {
+      if (item.status != SwapRequestStatus.accepted) continue;
+      final other = item.senderUid == _uid ? item.receiverUid : item.senderUid;
+      if (!_visible(other)) continue;
+      byId[item.id] = item;
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  /// Completed accepted sessions involving the signed-in user, newest first.
+  List<ScheduledSession> get completedSessions {
+    final now = DateTime.now().toUtc();
+    final list = _sessions.where((item) {
+      if (!item.isCompletedAt(now)) return false;
+      final other = item.participantUids
+          .where((uid) => uid != _uid)
+          .firstOrNull;
+      return _visible(other);
+    }).toList()..sort((a, b) => b.startsAt.compareTo(a.startsAt));
+    return list;
+  }
+
+  /// Accepted swaps and completed sessions the signed-in user has not rated.
+  int get unratedCount =>
+      acceptedSwaps.where((item) => myRatingForSwap(item.id) == null).length +
+      completedSessions
+          .where((item) => myRatingForSession(item.id) == null)
+          .length;
 
   /// The newest request that still counts between the two students. An accepted
   /// one always wins.
@@ -182,8 +250,9 @@ class AppActivity extends ChangeNotifier {
                     : requests,
               ),
           for (final item in _sessions)
-            if (item.status != ScheduledSessionStatus.pending ||
-                item.proposedByUid != _uid)
+            if ((item.status != ScheduledSessionStatus.pending ||
+                    item.proposedByUid != _uid) &&
+                !item.isExpiredAt(DateTime.now()))
               AppNotification(
                 id: 'session-${item.id}-${item.status.name}',
                 otherUid: item.participantUids.firstWhere((uid) => uid != _uid),

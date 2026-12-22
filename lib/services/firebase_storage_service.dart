@@ -63,7 +63,7 @@ class FirebaseStorageService {
     }
     final size = await file.length();
     if (size == 0 || size > maxProfilePhotoBytes) {
-      throw FormatException('Choose an image no larger than 5 MiB.');
+      throw const FormatException('Choose an image no larger than 5 MiB.');
     }
 
     final bytes = await file.readAsBytes();

@@ -35,6 +35,15 @@ class ScheduledSession {
 
   DateTime get endsAt => startsAt.add(Duration(minutes: durationMinutes));
 
+  /// A proposal nobody accepted before its start time. It can no longer be
+  /// accepted, so it is shown as expired instead of pending.
+  bool isExpiredAt(DateTime now) =>
+      status == ScheduledSessionStatus.pending && !startsAt.isAfter(now);
+
+  /// Pending and still in the future.
+  bool isOpenProposalAt(DateTime now) =>
+      status == ScheduledSessionStatus.pending && startsAt.isAfter(now);
+
   bool isCompletedAt(DateTime nowUtc) =>
       status == ScheduledSessionStatus.accepted && !endsAt.isAfter(nowUtc);
 

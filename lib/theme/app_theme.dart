@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'colors.dart';
 
-const _bodyText = TextStyle(
+TextStyle get _bodyText => TextStyle(
   fontFamily: 'Poppins',
   color: AppColors.textSecondary,
   fontSize: 14,
@@ -29,17 +30,26 @@ ThemeData buildAppTheme() {
       );
 
   return ThemeData(
-    brightness: Brightness.dark,
+    brightness: AppColors.isDark ? Brightness.dark : Brightness.light,
     fontFamily: 'Poppins',
     scaffoldBackgroundColor: AppColors.background,
     canvasColor: AppColors.surface,
     primaryColor: AppColors.primary,
     dividerColor: AppColors.border,
     materialTapTargetSize: MaterialTapTargetSize.padded,
+    // The same quiet change on every platform, so moving between screens
+    // feels like one app instead of a new page opening.
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: SmoothPageTransitionsBuilder(),
+      },
+    ),
     visualDensity: VisualDensity.standard,
-    colorScheme: const ColorScheme.dark(
+    colorScheme: ColorScheme(
+      brightness: AppColors.isDark ? Brightness.dark : Brightness.light,
       primary: AppColors.primary,
-      onPrimary: AppColors.textPrimary,
+      onPrimary: AppColors.onPrimary,
       secondary: AppColors.accent,
       onSecondary: AppColors.background,
       surface: AppColors.surface,
@@ -51,12 +61,15 @@ ThemeData buildAppTheme() {
     ),
     // Material would otherwise tint raised surfaces with the primary colour.
     applyElevationOverlayColor: false,
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.background,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: true,
+      systemOverlayStyle: AppColors.isDark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       foregroundColor: AppColors.textPrimary,
       titleTextStyle: TextStyle(
         fontFamily: 'Poppins',
@@ -65,36 +78,34 @@ ThemeData buildAppTheme() {
         fontWeight: FontWeight.w600,
       ),
     ),
-    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
       backgroundColor: AppColors.surface,
       selectedItemColor: AppColors.accent,
       unselectedItemColor: AppColors.textSecondary,
     ),
-    tabBarTheme: const TabBarThemeData(
+    tabBarTheme: TabBarThemeData(
       labelColor: AppColors.accent,
       indicatorColor: AppColors.accent,
       unselectedLabelColor: AppColors.textSecondary,
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: AppColors.accent,
-    ),
-    textSelectionTheme: const TextSelectionThemeData(
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: AppColors.accent),
+    textSelectionTheme: TextSelectionThemeData(
       cursorColor: AppColors.accent,
       selectionHandleColor: AppColors.accent,
-      selectionColor: Color(0x66277A70),
+      selectionColor: AppColors.primary.withValues(alpha: 0.4),
     ),
     cardTheme: CardThemeData(
       color: AppColors.surface,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppColors.cardRadius),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.textPrimary,
+        foregroundColor: AppColors.onPrimary,
         disabledBackgroundColor: AppColors.border,
         disabledForegroundColor: AppColors.textSecondary,
         elevation: 0,
@@ -111,7 +122,7 @@ ThemeData buildAppTheme() {
         disabledForegroundColor: AppColors.textSecondary,
         minimumSize: buttonSize,
         padding: buttonPadding,
-        side: const BorderSide(color: AppColors.primary, width: 1.4),
+        side: BorderSide(color: AppColors.primary, width: 1.4),
         shape: buttonShape,
         textStyle: buttonText,
       ),
@@ -128,9 +139,9 @@ ThemeData buildAppTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.surface,
-      labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
-      hintStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
-      errorStyle: const TextStyle(
+      labelStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+      hintStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+      errorStyle: TextStyle(
         color: AppColors.error,
         fontSize: 12.5,
         fontWeight: FontWeight.w500,
@@ -146,7 +157,7 @@ ThemeData buildAppTheme() {
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
     ),
     dialogTheme: DialogThemeData(
@@ -154,7 +165,7 @@ ThemeData buildAppTheme() {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       titleTextStyle: _bodyText.copyWith(
         color: AppColors.textPrimary,
@@ -163,15 +174,15 @@ ThemeData buildAppTheme() {
       ),
       contentTextStyle: _bodyText,
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
+    bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: AppColors.surface,
       surfaceTintColor: Colors.transparent,
     ),
-    chipTheme: const ChipThemeData(
+    chipTheme: ChipThemeData(
       backgroundColor: AppColors.surface,
       side: BorderSide(color: AppColors.border),
     ),
-    popupMenuTheme: const PopupMenuThemeData(
+    popupMenuTheme: PopupMenuThemeData(
       color: AppColors.surface,
       surfaceTintColor: Colors.transparent,
     ),
@@ -193,5 +204,29 @@ ThemeData buildAppTheme() {
         fontSize: 12.5,
       ),
     ),
+  );
+}
+
+/// A short fade of the new screen over the old one. Nothing slides or zooms,
+/// so the header, background and width stay where they were.
+class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
+  const SmoothPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 140);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(
+    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+    child: child,
   );
 }

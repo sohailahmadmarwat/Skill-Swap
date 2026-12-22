@@ -25,7 +25,7 @@ Future<void> showCallOptions(
           ListTile(
             title: Text(
               'Call $peerName?',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -35,16 +35,13 @@ Future<void> showCallOptions(
           ),
           ListTile(
             key: const ValueKey('videoCallOption'),
-            leading: const Icon(
-              Icons.videocam_outlined,
-              color: AppColors.primary,
-            ),
+            leading: Icon(Icons.videocam_outlined, color: AppColors.primary),
             title: const Text('Video call'),
             onTap: () => Navigator.pop(sheetContext, true),
           ),
           ListTile(
             key: const ValueKey('voiceCallOption'),
-            leading: const Icon(Icons.call_outlined, color: AppColors.primary),
+            leading: Icon(Icons.call_outlined, color: AppColors.primary),
             title: const Text('Voice call'),
             onTap: () => Navigator.pop(sheetContext, false),
           ),
@@ -126,8 +123,8 @@ class _CallScreenState extends State<CallScreen> {
   String get _status => switch (_call.phase) {
     CallPhase.incoming =>
       _call.video ? 'Incoming video call' : 'Incoming voice call',
-    CallPhase.preparing => 'Starting call...',
-    CallPhase.ringing => 'Ringing...',
+    CallPhase.preparing => 'Calling...',
+    CallPhase.ringing => _call.peerReached ? 'Ringing...' : 'Calling...',
     CallPhase.connecting => 'Connecting...',
     CallPhase.connected => 'Connected · ${_elapsed()}',
     CallPhase.ended => _call.endMessage,
@@ -190,7 +187,9 @@ class _CallScreenState extends State<CallScreen> {
           iconSize: 26,
           style: IconButton.styleFrom(
             fixedSize: const Size(60, 60),
-            foregroundColor: active
+            foregroundColor: color != null
+                ? AppColors.onPrimary
+                : active
                 ? AppColors.background
                 : AppColors.textPrimary,
             backgroundColor:
@@ -203,10 +202,7 @@ class _CallScreenState extends State<CallScreen> {
           child: Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 12.5,
-            ),
+            style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
           ),
         ),
       ],
@@ -330,7 +326,7 @@ class _CallScreenState extends State<CallScreen> {
                         Text(
                           widget.peerName,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
@@ -344,7 +340,7 @@ class _CallScreenState extends State<CallScreen> {
                             _status,
                             key: const ValueKey('callStatus'),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 15,
                               height: 1.4,
@@ -358,7 +354,7 @@ class _CallScreenState extends State<CallScreen> {
                               sharingText,
                               key: const ValueKey('sharingText'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.accent,
                                 height: 1.4,
                               ),

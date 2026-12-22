@@ -38,14 +38,14 @@ class MessageBubble extends StatelessWidget {
   final bool startsGroup;
   final VoidCallback? onCallBack;
 
-  static const _timeColor = Color(0xD9F2F4F3);
+  static Color get _timeColor => AppColors.textPrimary.withValues(alpha: 0.85);
 
   Widget _time() => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(
         clockTime(message.createdAt),
-        style: const TextStyle(color: _timeColor, fontSize: 11, height: 1.4),
+        style: TextStyle(color: _timeColor, fontSize: 11, height: 1.4),
       ),
       if (isMine && message.call == null) ...[
         const SizedBox(width: 3),
@@ -99,17 +99,14 @@ class MessageBubble extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
               ),
               if (detail != null)
-                Text(
-                  detail,
-                  style: const TextStyle(color: _timeColor, fontSize: 12),
-                ),
+                Text(detail, style: TextStyle(color: _timeColor, fontSize: 12)),
             ],
           ),
         ),
@@ -202,7 +199,7 @@ class MessageBubble extends StatelessWidget {
                           ),
                         ],
                       ),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 14.5,
                         height: 1.35,
@@ -242,7 +239,7 @@ class QuotedMessage extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
     decoration: BoxDecoration(
       color: color,
-      border: const Border(left: BorderSide(color: AppColors.accent, width: 3)),
+      border: Border(left: BorderSide(color: AppColors.accent, width: 3)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,7 +247,7 @@ class QuotedMessage extends StatelessWidget {
       children: [
         Text(
           name,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.accent,
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
@@ -260,7 +257,7 @@ class QuotedMessage extends StatelessWidget {
           reply.text,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
         ),
       ],
     ),
@@ -284,7 +281,7 @@ class DayChip extends StatelessWidget {
       ),
       child: Text(
         dayLabel(day),
-        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
       ),
     ),
   );
@@ -333,7 +330,7 @@ class _SwipeToReplyState extends State<SwipeToReply> {
           if (_drag > 8)
             Opacity(
               opacity: (_drag / _needed).clamp(0.0, 1.0),
-              child: const Icon(Icons.reply_rounded, color: AppColors.accent),
+              child: Icon(Icons.reply_rounded, color: AppColors.accent),
             ),
           AnimatedContainer(
             duration: Duration(milliseconds: _drag == 0 ? 160 : 0),
@@ -389,7 +386,7 @@ class _DoodlePainter extends CustomPainter {
             style: TextStyle(
               fontFamily: icon.fontFamily,
               fontSize: 26,
-              color: const Color(0x0DF2F4F3),
+              color: AppColors.textPrimary.withValues(alpha: 0.05),
             ),
           ),
         )..layout(),

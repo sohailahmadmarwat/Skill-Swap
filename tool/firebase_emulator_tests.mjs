@@ -2373,6 +2373,107 @@ async function sessionRatingTests(studentA, studentB, studentC, acceptedRequestI
       'unauthenticated rating create',
     );
   });
+
+  await check('participant can submit one immutable rating directly for an accepted swap', async () => {
+    const swapSessionId = `swap_${acceptedRequestId}`;
+    const swapRatingIdA = `${swapSessionId}_${studentA.uid}`;
+    const validSwapRating = (overrides = {}) => ({
+      sessionId: swapSessionId,
+      requestId: acceptedRequestId,
+      reviewerUid: studentA.uid,
+      revieweeUid: studentB.uid,
+      rating: 5,
+      comment: 'Awesome skill swap!',
+      ...overrides,
+    });
+
+    const create = await commit(studentA.token, [
+      updateWrite('sessionRatings', swapRatingIdA, validSwapRating(), {
+        transforms: serverTimestampTransforms('createdAt'),
+        precondition: { exists: false },
+      }),
+    ]);
+    assert.equal(create.status, 200, await create.text());
+
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite('sessionRatings', swapRatingIdA, { rating: 2 }),
+      ]),
+      'swap rating update',
+    );
+    await expectDenied(
+      await commit(studentA.token, [deleteWrite('sessionRatings', swapRatingIdA)]),
+      'swap rating delete',
+    );
+    await expectDenied(
+      await commit(studentC.token, [
+        updateWrite(
+          'sessionRatings',
+          `${swapSessionId}_${studentC.uid}`,
+          validSwapRating({ reviewerUid: studentC.uid }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'non-participant swap rating',
+    );
+    await expectDenied(
+      await commit(studentB.token, [
+        updateWrite(
+          'sessionRatings',
+          `${swapSessionId}_${studentB.uid}`,
+          validSwapRating({
+            reviewerUid: studentB.uid,
+            revieweeUid: studentB.uid,
+          }),
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'self swap rating',
+    );
+
+    // A pending swap request must not be ratable.
+    const pendingReqId = `pending-swap-${crypto.randomUUID().slice(0, 8)}`;
+    const seedPending = await commit('owner', [
+      updateWrite('swapRequests', pendingReqId, {
+        senderUid: studentA.uid,
+        receiverUid: studentC.uid,
+        offeredSkill: 'Dart',
+        requestedSkill: 'Python',
+        offeredSkillKey: 'dart',
+        requestedSkillKey: 'python',
+        status: 'pending',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    ]);
+    assert.equal(seedPending.status, 200, await seedPending.text());
+    await expectDenied(
+      await commit(studentA.token, [
+        updateWrite(
+          'sessionRatings',
+          `swap_${pendingReqId}_${studentA.uid}`,
+          {
+            sessionId: `swap_${pendingReqId}`,
+            requestId: pendingReqId,
+            reviewerUid: studentA.uid,
+            revieweeUid: studentC.uid,
+            rating: 4,
+          },
+          {
+            transforms: serverTimestampTransforms('createdAt'),
+            precondition: { exists: false },
+          },
+        ),
+      ]),
+      'pending swap rating',
+    );
+  });
   await check('owner can upload, read, and update cover photo while other student cannot write it', async () => {
     const coverPath = `profile_photos/${studentA.uid}/cover`;
     const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
@@ -2682,7 +2783,20 @@ async function callAndAttachmentTests(studentA, studentB, studentC, requestId) {
       await updateCall(studentB, 'call-2', over('missed')),
       'callee marking missed while it still rings',
     );
+    await expectDenied(
+      await updateCall(studentA, 'call-2', { reached: true }),
+      'caller marking their own call as reached',
+    );
+    await expectDenied(
+      await updateCall(studentB, 'call-2', { reached: true, status: 'active', answer: 'v=0' }),
+      'reached combined with answering',
+    );
+    await ok(await updateCall(studentB, 'call-2', { reached: true }));
     await ok(await updateCall(studentB, 'call-2', over('declined')));
+    await expectDenied(
+      await updateCall(studentB, 'call-2', { reached: true }),
+      'marking a finished call as reached',
+    );
   });
 
   await check('notification tokens are private to their owner', async () => {

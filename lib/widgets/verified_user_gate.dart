@@ -8,6 +8,7 @@ import '../models/user_session.dart';
 import '../screens/email_verification_screen.dart';
 import '../services/cloud_firestore_services.dart';
 import '../theme/colors.dart';
+import 'page_frame.dart';
 
 enum _AccessState {
   verified,
@@ -185,25 +186,28 @@ class _SignedOutMessage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textPrimary, fontSize: 16),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (route) => false,
+        padding: const EdgeInsets.all(PageFrame.margin),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 16),
               ),
-              child: const Text('Go to sign in'),
-            ),
-          ],
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  '/login',
+                  (route) => false,
+                ),
+                child: const Text('Go to sign in'),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -220,18 +224,24 @@ class _GateError extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
+        padding: const EdgeInsets.all(PageFrame.margin),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: onRetry,
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -247,17 +257,17 @@ class _SuspendedAccountScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(PageFrame.margin),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
           padding: const EdgeInsets.all(24),
           decoration: AppColors.card(radius: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.block_rounded, color: AppColors.error, size: 52),
+              Icon(Icons.block_rounded, color: AppColors.error, size: 52),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 'Account Suspended',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -270,7 +280,7 @@ class _SuspendedAccountScreen extends StatelessWidget {
               Text(
                 reason,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 13.5,
                   height: 1.45,

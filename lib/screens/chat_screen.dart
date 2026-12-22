@@ -8,6 +8,7 @@ import '../models/chat_attachment.dart';
 import '../models/conversation.dart';
 import '../models/message.dart';
 import '../models/student.dart';
+import '../models/swap_request.dart';
 import '../services/app_activity.dart';
 import '../services/chat_media_service.dart';
 import '../services/cloud_firestore_services.dart';
@@ -24,6 +25,7 @@ import '../widgets/emoji_panel.dart' deferred as emoji;
 import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
 import 'call_screen.dart';
+import 'rating_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -650,16 +652,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           icon: const Icon(Icons.delete_outline_rounded, size: 20),
           label: const Text('Cancel'),
         ),
-      const Icon(
-        Icons.fiber_manual_record_rounded,
-        color: AppColors.error,
-        size: 16,
-      ),
+      Icon(Icons.fiber_manual_record_rounded, color: AppColors.error, size: 16),
       const SizedBox(width: 6),
       Text(
         formatLength(_recordingLength),
         semanticsLabel: 'Recording ${formatLength(_recordingLength)}',
-        style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
+        style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
       ),
       if (_holdingMic)
         Expanded(
@@ -757,7 +755,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
             if (onRetry != null) ...[
               const SizedBox(height: 12),
@@ -791,7 +789,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (!snapshot.hasData) {
           return Scaffold(
             appBar: AppBar(title: const Text('Chat')),
-            body: const Center(
+            body: Center(
               child: CircularProgressIndicator(color: AppColors.accent),
             ),
           );
@@ -807,6 +805,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       },
     );
+  }
+
+  Future<void> _openSwapRating(_ChatData data, Student peer) async {
+    try {
+      final cached = AppActivity.instance.requestWith(data.otherUid);
+      final SwapRequest request;
+      if (cached != null &&
+          cached.id == data.conversation.requestId &&
+          cached.status == SwapRequestStatus.accepted) {
+        request = cached;
+      } else {
+        request = await _service.getAcceptedSwapRequestForScheduling(
+          data.conversation.requestId,
+        );
+      }
+      if (!mounted) return;
+      await Navigator.pushNamed<bool>(
+        context,
+        '/rating',
+        arguments: RatingScreenArgs(swapRequest: request, peer: peer),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(friendlyError(error, action: 'open rating'))),
+        );
+    }
   }
 
   Widget _buildChat(_ChatData data) {
@@ -826,7 +853,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             elevation: 0,
             leading: IconButton(
               tooltip: 'Back',
-              icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+              icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
               onPressed: () => Navigator.pop(context),
             ),
             titleSpacing: 0,
@@ -855,7 +882,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           partnerName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textPrimary,
@@ -869,7 +896,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 : lastSeenLabel(presence.lastSeen),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
                               height: 1.3,
@@ -887,7 +914,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     IconButton(
                       key: const ValueKey('chatCallButton'),
                       tooltip: 'Call $partnerName',
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.call_outlined,
                         color: AppColors.textPrimary,
                       ),
@@ -895,7 +922,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ),
                     IconButton(
                       tooltip: 'Schedule session',
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.event_available_outlined,
                         color: AppColors.textPrimary,
                       ),
@@ -909,18 +936,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       key: const ValueKey('chatMoreMenu'),
                       tooltip: 'More options',
                       color: AppColors.surface,
-                      icon: const Icon(
-                        Icons.more_vert,
-                        color: AppColors.textPrimary,
-                      ),
+                      icon: Icon(Icons.more_vert, color: AppColors.textPrimary),
                       onSelected: (action) {
                         switch (action) {
                           case 'rate':
-                            Navigator.pushNamed(
-                              context,
-                              '/schedule',
-                              arguments: data.conversation.requestId,
-                            );
+                            unawaited(_openSwapRating(data, student));
                           case 'report':
                             SafetyActions.report(context, student);
                           case 'block':
@@ -933,32 +953,44 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             });
                         }
                       },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: 'rate',
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.star_outline_rounded,
-                              color: AppColors.accent,
+                      itemBuilder: (context) {
+                        final existing = AppActivity.instance.myRatingForSwap(
+                          data.conversation.requestId,
+                        );
+                        return [
+                          PopupMenuItem(
+                            key: const ValueKey('chatRateMenuItem'),
+                            value: 'rate',
+                            child: ListTile(
+                              leading: Icon(
+                                existing == null
+                                    ? Icons.star_outline_rounded
+                                    : Icons.star_rounded,
+                                color: AppColors.accent,
+                              ),
+                              title: Text(
+                                existing == null
+                                    ? 'Rate $partnerName'
+                                    : 'Rated ${existing.rating}/5 · View rating',
+                              ),
                             ),
-                            title: Text('Rate sessions'),
                           ),
-                        ),
-                        PopupMenuItem(
-                          value: 'report',
-                          child: ListTile(
-                            leading: Icon(Icons.flag_outlined),
-                            title: Text('Report'),
+                          const PopupMenuItem(
+                            value: 'report',
+                            child: ListTile(
+                              leading: Icon(Icons.flag_outlined),
+                              title: Text('Report'),
+                            ),
                           ),
-                        ),
-                        PopupMenuItem(
-                          value: 'block',
-                          child: ListTile(
-                            leading: Icon(Icons.block_rounded),
-                            title: Text('Block'),
+                          const PopupMenuItem(
+                            value: 'block',
+                            child: ListTile(
+                              leading: Icon(Icons.block_rounded),
+                              title: Text('Block'),
+                            ),
                           ),
-                        ),
-                      ],
+                        ];
+                      },
                     ),
                   ],
           ),
@@ -1135,7 +1167,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               if (attachment != null)
                 option('open', Icons.download_rounded, 'Open or save'),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.info_outline_rounded,
                   color: AppColors.textSecondary,
                 ),
@@ -1219,16 +1251,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.only(left: 12, right: 4, bottom: 8),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.error_outline,
-                      color: AppColors.error,
-                      size: 18,
-                    ),
+                    Icon(Icons.error_outline, color: AppColors.error, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _sendFailure!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.error,
                           fontSize: 12.5,
                         ),
@@ -1337,7 +1365,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     style: IconButton.styleFrom(
       fixedSize: const Size(48, 48),
       backgroundColor: AppColors.primary,
-      foregroundColor: AppColors.textPrimary,
+      foregroundColor: AppColors.onPrimary,
       disabledBackgroundColor: AppColors.border,
     ),
     icon: Icon(icon, size: 21),
@@ -1374,7 +1402,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           buildCounter:
               (_, {required currentLength, required isFocused, maxLength}) =>
                   null,
-          style: const TextStyle(color: AppColors.textPrimary, fontSize: 15),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
           decoration: const InputDecoration(
             hintText: 'Message',
             filled: false,

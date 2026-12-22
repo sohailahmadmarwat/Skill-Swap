@@ -266,7 +266,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textSecondary,
               fontSize: 14.5,
               height: 1.4,
@@ -300,7 +300,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+          icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(requestId == null ? 'My Sessions' : 'Schedule Sessions'),
@@ -322,7 +322,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     label: const Text('Propose a session'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
-                      foregroundColor: AppColors.textPrimary,
+                      foregroundColor: AppColors.onPrimary,
                       minimumSize: const Size.fromHeight(52),
                     ),
                   ),
@@ -349,7 +349,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   );
                 }
                 if (!snapshot.hasData) {
-                  return const Center(
+                  return Center(
                     child: CircularProgressIndicator(color: AppColors.accent),
                   );
                 }
@@ -381,7 +381,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
-          return const Center(
+          return Center(
             child: CircularProgressIndicator(color: AppColors.accent),
           );
         }
@@ -461,7 +461,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
     child: Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         color: AppColors.textSecondary,
         fontSize: 13,
         fontWeight: FontWeight.bold,
@@ -475,7 +475,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Accepted skill swap',
           style: TextStyle(
             color: AppColors.textSecondary,
@@ -486,14 +486,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         const SizedBox(height: 5),
         Text(
           '${request.offeredSkill}  ↔  ${request.requestedSkill}',
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 16,
             fontWeight: FontWeight.bold,
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Tap "Propose a session" below to suggest a day and time.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
         ),
@@ -534,7 +534,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textPrimary,
                           fontWeight: FontWeight.bold,
                         ),
@@ -542,7 +542,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       const SizedBox(height: 5),
                       Text(
                         '${_dateLabel(localStart)} · ${_timeLabel(localStart)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
                         ),
@@ -551,7 +551,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         '${session.durationMinutes} min · ${_timeZoneLabel(localStart)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 11,
                         ),
@@ -566,47 +566,31 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     _statusChip(session),
                     if (_myRatingsBySessionId[session.id] != null) ...[
                       const SizedBox(height: 6),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            color: AppColors.accent,
-                            size: 13,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            'Rated ${_myRatingsBySessionId[session.id]!.rating}/5',
-                            style: const TextStyle(
-                              color: AppColors.accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                      TextButton.icon(
+                        key: ValueKey('rateSessionCard-${session.id}'),
+                        onPressed: () => _openRating(session, snapshot.data),
+                        icon: Icon(
+                          Icons.star_rounded,
+                          color: AppColors.accent,
+                          size: 16,
+                        ),
+                        label: Text(
+                          'Rated ${_myRatingsBySessionId[session.id]!.rating}/5',
+                        ),
                       ),
                     ] else if (session.isCompletedAt(
                       DateTime.now().toUtc(),
                     )) ...[
                       const SizedBox(height: 6),
-                      const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.star_outline_rounded,
-                            color: AppColors.accent,
-                            size: 13,
-                          ),
-                          SizedBox(width: 2),
-                          Text(
-                            'Tap to rate',
-                            style: TextStyle(
-                              color: AppColors.accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                      OutlinedButton.icon(
+                        key: ValueKey('rateSessionCard-${session.id}'),
+                        onPressed: () => _openRating(session, snapshot.data),
+                        icon: Icon(
+                          Icons.star_outline_rounded,
+                          color: AppColors.accent,
+                          size: 16,
+                        ),
+                        label: const Text('Rate'),
                       ),
                     ],
                   ],
@@ -713,7 +697,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Session details',
                         style: TextStyle(
@@ -755,7 +739,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
                       _error!,
-                      style: const TextStyle(color: AppColors.error),
+                      style: TextStyle(color: AppColors.error),
                     ),
                   ),
                 _actions(session, snapshot.data),
@@ -776,16 +760,13 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
           width: 100,
           child: Text(
             label,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
+            style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
           ),
         ),
       ],
@@ -794,12 +775,13 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
 
   Widget _actions(ScheduledSession session, Student? peer) {
     final isParticipant = session.participantUids.contains(widget.currentUid);
+    final expired = session.isExpiredAt(DateTime.now());
     final canAccept =
-        session.status == ScheduledSessionStatus.pending &&
+        session.isOpenProposalAt(DateTime.now()) &&
         widget.currentUid != session.proposedByUid &&
         isParticipant;
     final canDecline =
-        session.status == ScheduledSessionStatus.pending && isParticipant;
+        session.isOpenProposalAt(DateTime.now()) && isParticipant;
     final canManageAccepted =
         session.status == ScheduledSessionStatus.accepted &&
         isParticipant &&
@@ -810,6 +792,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     final canBookAgain =
         isParticipant &&
         (canRate ||
+            expired ||
             session.status == ScheduledSessionStatus.cancelled ||
             session.status == ScheduledSessionStatus.declined);
 
@@ -831,9 +814,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     }
 
     if (_processing) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.accent),
-      );
+      return Center(child: CircularProgressIndicator(color: AppColors.accent));
     }
 
     return Wrap(
@@ -869,7 +850,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             onPressed: () => widget.onRate(peer),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
             ),
             icon: const Icon(Icons.star_rounded, size: 18),
             label: Text(
@@ -903,7 +884,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             onPressed: () => _runAction(_SessionAction.accept),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
             ),
             child: const Text('Accept'),
           ),
@@ -978,7 +959,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
     final endsAt = startsAtUtc.add(Duration(minutes: _durationMinutes));
     for (final session in widget.existingSessions) {
       final active =
-          session.status == ScheduledSessionStatus.pending ||
+          session.isOpenProposalAt(DateTime.now()) ||
           session.status == ScheduledSessionStatus.accepted;
       if (!active || session.id == widget.rescheduledFromSessionId) continue;
       if (session.startsAt.isBefore(endsAt) &&
@@ -1148,7 +1129,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 widget.rescheduledFromSessionId == null
                     ? 'Propose a session'
                     : 'Propose a new time',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -1157,7 +1138,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               const SizedBox(height: 6),
               Text(
                 '${widget.request.offeredSkill} ↔ ${widget.request.requestedSkill}',
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 18),
               Row(
@@ -1183,12 +1164,12 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               ),
               const SizedBox(height: 4),
               if (resolution.isNonexistent)
-                const Text(
+                Text(
                   'This local time does not exist because the clock moves forward.',
                   style: TextStyle(color: AppColors.error, fontSize: 11),
                 )
               else if (resolution.isAmbiguous) ...[
-                const Text(
+                Text(
                   'This local time occurs twice. Choose the intended occurrence.',
                   style: TextStyle(
                     color: AppColors.textSecondary,
@@ -1231,7 +1212,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                   'Times are shown in your time zone: '
                   '${_timeZoneLabel(selectedLocalStart!.toLocal())}. '
                   'Your partner sees it in theirs.',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 11,
                   ),
@@ -1242,7 +1223,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                   child: Text(
                     'Selected: ${_timeZoneLabel(selectedLocalStart.toLocal())}. '
                     'Your partner sees it in their time zone.',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
@@ -1254,7 +1235,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                   key: const ValueKey('doubleBookingWarning'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.event_busy_outlined,
                       color: AppColors.error,
                       size: 18,
@@ -1264,7 +1245,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                     Expanded(
                       child: Text(
                         _clashMessage(clash),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.error,
                           fontSize: 12.5,
                         ),
@@ -1311,7 +1292,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               ),
               if (_error != null && _error != _clashMessageOrNull(clash)) ...[
                 const SizedBox(height: 4),
-                Text(_error!, style: const TextStyle(color: AppColors.error)),
+                Text(_error!, style: TextStyle(color: AppColors.error)),
               ],
               const SizedBox(height: 12),
               Row(
@@ -1352,7 +1333,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
             key: const ValueKey('submitSessionProposalButton'),
             onPressed: _submitting ? null : _submit,
             icon: _submitting
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
@@ -1364,7 +1345,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
             label: Text(_submitting ? 'Sending...' : 'Send proposal'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.textPrimary,
+              foregroundColor: AppColors.onPrimary,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
           ),
@@ -1376,6 +1357,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
 
 AppStatus _appStatusFor(ScheduledSession session) {
   if (session.isCompletedAt(DateTime.now().toUtc())) return AppStatus.completed;
+  if (session.isExpiredAt(DateTime.now())) return AppStatus.expired;
   return switch (session.status) {
     ScheduledSessionStatus.pending => AppStatus.pending,
     ScheduledSessionStatus.accepted => AppStatus.accepted,

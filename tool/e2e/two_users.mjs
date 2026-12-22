@@ -413,7 +413,10 @@ try {
     const camera = await sending(aisha);
     console.log('  camera', JSON.stringify(camera));
     assert.equal(camera.source, '1280x720');
-    assert.equal(camera.maxBitrate, 2_500_000);
+    assert.ok(camera.maxBitrate <= 1_200_000, 'the camera uses too much data');
+    assert.ok(camera.maxFramerate <= 24);
+    // Once the fast connection is measured, the picture is at least 540p.
+    assert.ok(Math.min(...camera.sent.split('x').map(Number)) >= 540, `blurred to ${camera.sent}`);
     await press(aisha, /^share screen$/i);
     await seen(bilal, /aisha is sharing their screen/i);
     await aisha.page.waitForTimeout(6000);
@@ -426,7 +429,32 @@ try {
     await shot(bilal, '9-screen');
     await press(aisha, /^stop sharing$/i);
     await aisha.page.waitForTimeout(1500);
-    assert.equal((await sending(aisha)).maxBitrate, 2_500_000);
+    const after = await sending(aisha);
+    console.log('  camera again', JSON.stringify(after));
+    assert.ok(after.maxBitrate <= 1_200_000);
+  });
+
+  await check('a slow connection gets a smaller picture, not a stuck one', async () => {
+    const network = await aisha.page.context().newCDPSession(aisha.page);
+    const speed = (bits) => network.send('Network.emulateNetworkConditions', {
+      offline: false, latency: 60, downloadThroughput: bits / 8, uploadThroughput: bits / 8,
+      packetQueueLength: 50,
+    });
+    await network.send('Network.enable');
+    await speed(450_000);
+    let slow;
+    for (let i = 0; i < 15; i++) {
+      await aisha.page.waitForTimeout(2000);
+      slow = await sending(aisha);
+      if (slow.maxBitrate <= 400_000) break;
+    }
+    console.log('  slow camera', JSON.stringify(slow));
+    assert.ok(slow.maxBitrate <= 400_000, 'still sends more than the connection can carry');
+    assert.ok(slow.fps >= 8, 'the picture is stuck');
+    await network.send('Network.emulateNetworkConditions', {
+      offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+    });
+    await network.detach();
   });
 
   await check('ending a call stops sound and cameras at once on both sides', async () => {
@@ -455,6 +483,16 @@ try {
     for (const address of ['/home', '/search', '/match', '/swap-requests', '/schedule',
       '/messages', '/notifications', '/my-profile', '/edit-profile', '/rating', '/account', '/privacy']) {
       await visit(aisha, address);
+    }
+    // E2E_WIDE=1 also takes pictures at computer size, to compare the widths.
+    if (process.env.E2E_WIDE) {
+      await aisha.page.setViewportSize({ width: 1280, height: 800 });
+      for (const address of ['/home', '/search', '/messages', '/my-profile', '/swap-requests',
+        '/schedule', '/match', '/edit-profile', '/rating', '/account']) {
+        await aisha.page.evaluate((to) => { location.hash = to; }, address);
+        await aisha.page.waitForTimeout(2500);
+        await shot(aisha, `wide${address.replace('/', '-')}`);
+      }
     }
     const visitor = { name: 'Visitor', page: await (await browser.newContext({
       viewport: { width: 412, height: 915 },

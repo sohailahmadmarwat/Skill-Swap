@@ -38,7 +38,7 @@ class SafetyActions {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          icon: const Icon(
+          icon: Icon(
             Icons.flag_outlined,
             color: AppColors.error,
             semanticLabel: 'Report',
@@ -49,7 +49,7 @@ class SafetyActions {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Reports are private. A SkillSwap admin will review it — '
                   'the student is not told who reported them.',
                   style: TextStyle(
@@ -58,7 +58,7 @@ class SafetyActions {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'What happened?',
                   style: TextStyle(
                     color: AppColors.textPrimary,
@@ -109,7 +109,7 @@ class SafetyActions {
               key: const ValueKey('submitReportButton'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.textPrimary,
+                foregroundColor: AppColors.onPrimary,
               ),
               onPressed: () {
                 if (reasonController.text.trim().length < 5) {

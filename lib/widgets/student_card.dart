@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/student.dart';
+import '../services/app_activity.dart';
 import '../theme/colors.dart';
 import '../utils/student_search.dart';
 import 'connect_button.dart';
@@ -30,7 +31,7 @@ class StudentCard extends StatelessWidget {
       '$label: ${skills.isEmpty ? 'not added yet' : skills.join(', ')}',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
     ),
   );
 
@@ -68,7 +69,7 @@ class StudentCard extends StatelessWidget {
                             student.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 15.5,
                               fontWeight: FontWeight.w600,
@@ -78,7 +79,7 @@ class StudentCard extends StatelessWidget {
                             student.department,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 13,
                             ),
@@ -108,7 +109,7 @@ class StudentCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.star_rounded,
                       color: AppColors.accent,
                       size: 18,
@@ -116,14 +117,25 @@ class StudentCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
-                        student.reviews > 0
-                            ? '${student.ratingLabel} (${student.reviews})'
-                            : student.ratingLabel,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
-                        ),
+                      child: ListenableBuilder(
+                        listenable: AppActivity.instance,
+                        builder: (context, _) {
+                          final summary = AppActivity.instance.ratingSummaryFor(
+                            student.id,
+                          );
+                          final label = summary.count > 0
+                              ? '${summary.formattedAverage} (${summary.count})'
+                              : student.reviews > 0
+                              ? '${student.ratingLabel} (${student.reviews})'
+                              : student.ratingLabel;
+                          return Text(
+                            label,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          );
+                        },
                       ),
                     ),
                     ConnectButton(
