@@ -13,6 +13,8 @@ import '../widgets/user_avatar.dart';
 import '../utils/skill_names.dart';
 import '../widgets/page_frame.dart';
 
+/// Mutual Matches: students who teach what you want to learn and want to learn
+/// what you teach.
 class MatchingScreen extends StatefulWidget {
   const MatchingScreen({
     super.key,
@@ -27,6 +29,7 @@ class MatchingScreen extends StatefulWidget {
   State<MatchingScreen> createState() => _MatchingScreenState();
 }
 
+/// The skills two students can exchange.
 class _StudentSkillMatch {
   const _StudentSkillMatch({
     required this.student,
@@ -278,10 +281,13 @@ class _MatchingScreenState extends State<MatchingScreen> {
     final user = UserSession.currentUser;
     final matches = _findMatches(user, _requestedStudent(context));
 
+    // The whole page
     return Scaffold(
+      // Top bar with back arrow and title
       appBar: AppBar(
         elevation: 0,
         title: const Text('Mutual Matches'),
+        // Back arrow
         leading: IconButton(
           tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
@@ -291,8 +297,10 @@ class _MatchingScreenState extends State<MatchingScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
+            // Pull down to load the profiles again
             return RefreshIndicator(
               onRefresh: _refreshProfiles,
+              // Scrolls when there are several matches
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
@@ -300,6 +308,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: Center(
+                    // Keeps the page readable on a wide screen
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
                         maxWidth: PageFrame.maxWidth,
@@ -312,6 +321,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
+                            // Round icon at the top
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
@@ -325,6 +335,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                               ),
                             ),
                             const SizedBox(height: 12),
+                            // Heading; it changes when there is a match
                             Text(
                               matches.isNotEmpty
                                   ? "It's a Match!"
@@ -338,6 +349,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
+                            // Line below the heading
                             Text(
                               matches.isNotEmpty
                                   ? 'You both have skills to exchange'
@@ -349,6 +361,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                               ),
                             ),
                             const SizedBox(height: 20),
+                            // Message after a failed load, with Retry
                             if (_loadError != null) _buildErrorNotice(),
                             if (_loadError == null &&
                                 _isLoading &&
@@ -387,6 +400,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                                     : 'No mutual skill matches found yet.',
                               )
                             else
+                              // One card for each match
                               ...matches.map(
                                 (match) => _buildMatchCard(user, match),
                               ),
@@ -404,21 +418,25 @@ class _MatchingScreenState extends State<MatchingScreen> {
     );
   }
 
+  /// Loading circle.
   Widget _buildLoadingNotice() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 36),
     child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
   );
 
+  /// Error text with a Retry button.
   Widget _buildErrorNotice() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 24),
     child: Column(
       children: [
+        // What went wrong
         Text(
           _loadError!,
           textAlign: TextAlign.center,
           style: TextStyle(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 12),
+        // "Retry" button
         OutlinedButton.icon(
           onPressed: _refreshProfiles,
           icon: const Icon(Icons.refresh_rounded),
@@ -428,6 +446,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     ),
   );
 
+  /// Shown when there is nothing to match yet, with a button that helps.
   Widget _buildEmptyNotice(
     String message, {
     String? actionLabel,
@@ -436,12 +455,14 @@ class _MatchingScreenState extends State<MatchingScreen> {
     padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
     child: Column(
       children: [
+        // Icon
         Icon(
           Icons.people_outline_rounded,
           color: AppColors.textSecondary,
           size: 44,
         ),
         const SizedBox(height: 12),
+        // Explanation
         Text(
           message,
           textAlign: TextAlign.center,
@@ -449,6 +470,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
         ),
         if (actionLabel != null && onAction != null) ...[
           const SizedBox(height: 16),
+          // Button to the next step, for example "Add skills"
           ElevatedButton.icon(
             onPressed: onAction,
             style: ElevatedButton.styleFrom(
@@ -464,6 +486,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           ),
         ],
         const SizedBox(height: 8),
+        // "Refresh profiles" button
         TextButton.icon(
           onPressed: _refreshProfiles,
           icon: const Icon(Icons.refresh_rounded),
@@ -473,6 +496,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     ),
   );
 
+  /// One match: both photos, the matching skills and the buttons.
   Widget _buildMatchCard(Student user, _StudentSkillMatch match) {
     final student = match.student;
     void openProfile() => _openStudentProfile(student);
@@ -482,6 +506,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
         children: [
+          // Your photo, the swap icon and the other student's photo
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -491,6 +516,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
+                // Round swap icon between the photos
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -512,12 +538,14 @@ class _MatchingScreenState extends State<MatchingScreen> {
             ],
           ),
           const SizedBox(height: 20),
+          // Box that lists the matching skills
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 18),
             child: Column(
               children: [
+                // Heading of the box
                 Text(
                   'Your skills match!',
                   style: TextStyle(
@@ -527,12 +555,14 @@ class _MatchingScreenState extends State<MatchingScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // What you can learn from them
                 _buildMatchRow(
                   icon: Icons.check_circle_rounded,
                   color: AppColors.accent,
                   text: 'You can learn: ${match.skillsToLearn.join(', ')}',
                 ),
                 const SizedBox(height: 8),
+                // What you can teach them
                 _buildMatchRow(
                   icon: Icons.check_circle_rounded,
                   color: AppColors.accent,
@@ -542,12 +572,14 @@ class _MatchingScreenState extends State<MatchingScreen> {
             ),
           ),
           const SizedBox(height: 20),
+          // Connect / Pending / Respond / Message button
           ConnectButton(
             key: ValueKey('matchingSendRequest-${student.id}'),
             student: student,
             expanded: true,
           ),
           const SizedBox(height: 10),
+          // "View Profile" button
           SizedBox(
             width: double.infinity,
             height: 48,
@@ -576,6 +608,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     );
   }
 
+  /// A photo with the name and the skills below. Tapping opens the profile.
   Widget _buildStudentAvatar(
     Student student,
     String skillSummary, {
@@ -585,6 +618,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
       width: 112,
       child: Column(
         children: [
+          // Profile photo
           UserAvatar(
             name: student.name,
             image: student.image,
@@ -592,6 +626,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
             onTap: onTap,
           ),
           const SizedBox(height: 6),
+          // Name and skills, tappable together
           GestureDetector(
             onTap: onTap,
             behavior: HitTestBehavior.opaque,
@@ -599,6 +634,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
               constraints: const BoxConstraints(minHeight: 48, minWidth: 112),
               child: Column(
                 children: [
+                  // Name
                   Text(
                     student.name,
                     maxLines: 1,
@@ -611,6 +647,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                     ),
                   ),
                   const SizedBox(height: 2),
+                  // Skills
                   Text(
                     skillSummary,
                     maxLines: 2,
@@ -630,6 +667,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     );
   }
 
+  /// One line with an icon and text inside the box of skills.
   Widget _buildMatchRow({
     required IconData icon,
     required Color color,

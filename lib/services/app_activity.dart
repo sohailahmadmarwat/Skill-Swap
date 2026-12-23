@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/account_state.dart';
 import '../models/conversation.dart';
 import '../models/scheduled_session.dart';
 import '../models/session_rating.dart';
@@ -51,6 +52,9 @@ class AppActivity extends ChangeNotifier {
   List<SessionRating> _ratings = const [];
   DateTime? _seenAt;
   bool _seenLoaded = false;
+  DateTime? _clearedAt;
+  Set<String> _dismissed = const {};
+  Map<String, DateTime> _clearedChats = const {};
 
   /// When this student last opened the notification list.
   DateTime? get notificationsSeenAt => _seenAt;
@@ -67,6 +71,9 @@ class AppActivity extends ChangeNotifier {
     _ratings = const [];
     _seenAt = null;
     _seenLoaded = false;
+    _clearedAt = null;
+    _dismissed = const {};
+    _clearedChats = const {};
     notifyListeners();
   }
 
@@ -87,10 +94,76 @@ class AppActivity extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateSeenAt(DateTime? value) {
-    _seenAt = value;
+  void updateAccountState(AccountState state) {
+    _seenAt = state.seenAt;
     _seenLoaded = true;
+    // A change made on this device has no server time yet; until it arrives,
+    // the time set below in clearNotifications or clearChat is kept.
+    _clearedAt = state.isClearing
+        ? _clearedAt ?? DateTime.now()
+        : state.clearedAt;
+    _dismissed = state.dismissed;
+    _clearedChats = {
+      for (final MapEntry(:key, :value) in state.clearedChats.entries)
+        key: value ?? _clearedChats[key] ?? DateTime.now(),
+    };
     notifyListeners();
+  }
+
+  // ------------------------------------ clearing notifications and chats
+
+  // These change the screen at once. CloudFirestoreService saves the same
+  // change, and updateAccountState then confirms it.
+
+  void dismissNotification(String id) {
+    _dismissed = {..._dismissed, id};
+    notifyListeners();
+  }
+
+  void restoreNotification(String id) {
+    _dismissed = {..._dismissed}..remove(id);
+    notifyListeners();
+  }
+
+  void clearNotifications() {
+    _clearedAt = _latest(notifications.firstOrNull?.time);
+    notifyListeners();
+  }
+
+  /// Puts back what [clearNotifications] removed, when it was not saved.
+  void restoreNotifications(DateTime? clearedAt) {
+    _clearedAt = clearedAt;
+    notifyListeners();
+  }
+
+  DateTime? get notificationsClearedAt => _clearedAt;
+
+  /// Hides a chat and its messages so far. [lastActivity] is its newest one.
+  void clearChat(String requestId, DateTime lastActivity) {
+    _clearedChats = {..._clearedChats, requestId: _latest(lastActivity)};
+    notifyListeners();
+  }
+
+  /// Puts back what [clearChat] hid, when it was not saved.
+  void restoreChat(String requestId, DateTime? clearedAt) {
+    _clearedChats = {..._clearedChats}..remove(requestId);
+    if (clearedAt != null) _clearedChats[requestId] = clearedAt;
+    notifyListeners();
+  }
+
+  /// Messages of this chat up to this moment were deleted by the student.
+  DateTime? chatClearedAt(String? requestId) => _clearedChats[requestId];
+
+  /// True for a deleted chat, until something new happens in it.
+  bool isChatDeleted(Conversation item) {
+    final clearedAt = _clearedChats[item.requestId];
+    return clearedAt != null && !item.updatedAt.isAfter(clearedAt);
+  }
+
+  /// Now, or [time] when this device's clock is behind the server's.
+  static DateTime _latest(DateTime? time) {
+    final now = DateTime.now();
+    return time != null && time.isAfter(now) ? time : now;
   }
 
   static bool _visible(String? uid) =>
@@ -117,7 +190,7 @@ class AppActivity extends ChangeNotifier {
   }
 
   int get unreadMessages => _conversations
-      .where((item) => _visible(item.otherUid(_uid)))
+      .where((item) => _visible(item.otherUid(_uid)) && !isChatDeleted(item))
       .fold(0, (sum, item) => sum + item.unreadFor(_uid));
 
   int get unreadNotifications {
@@ -223,63 +296,74 @@ class AppActivity extends ChangeNotifier {
     const schedule = (name: '/schedule', argument: null);
     final items =
         <AppNotification>[
-          for (final item in _incoming)
-            if (item.status == SwapRequestStatus.pending)
-              AppNotification(
-                id: 'request-${item.id}',
-                otherUid: item.senderUid,
-                time: item.createdAt,
-                icon: Icons.person_add_alt_1_outlined,
-                text: NotificationText.request,
-                route: requests,
-              ),
-          for (final item in _outgoing)
-            if (item.status != SwapRequestStatus.pending)
-              AppNotification(
-                id: 'answer-${item.id}',
-                otherUid: item.receiverUid,
-                time: item.updatedAt,
-                icon: item.status == SwapRequestStatus.accepted
-                    ? Icons.check_circle_outline
-                    : Icons.cancel_outlined,
-                text: item.status == SwapRequestStatus.accepted
-                    ? NotificationText.accepted
-                    : NotificationText.declined,
-                route: item.status == SwapRequestStatus.accepted
-                    ? (name: '/chat', argument: item.id)
-                    : requests,
-              ),
-          for (final item in _sessions)
-            if ((item.status != ScheduledSessionStatus.pending ||
-                    item.proposedByUid != _uid) &&
-                !item.isExpiredAt(DateTime.now()))
-              AppNotification(
-                id: 'session-${item.id}-${item.status.name}',
-                otherUid: item.participantUids.firstWhere((uid) => uid != _uid),
-                time: item.updatedAt,
-                icon: Icons.event_available_outlined,
-                text: (name) => NotificationText.session(name, item.startsAt),
-                detail: switch (item.status) {
-                  ScheduledSessionStatus.pending => 'Waiting for your answer',
-                  ScheduledSessionStatus.accepted => 'Confirmed',
-                  ScheduledSessionStatus.declined => 'Declined',
-                  ScheduledSessionStatus.cancelled => 'Cancelled',
-                },
-                route: schedule,
-              ),
-          for (final item in _missedCalls)
-            AppNotification(
-              id: 'call-${item.id}',
-              otherUid: item.callerUid,
-              time: item.createdAt,
-              icon: Icons.phone_missed_outlined,
-              text: NotificationText.missedCall,
-              route: (name: '/chat', argument: item.requestId),
-            ),
-        ].where((item) => _visible(item.otherUid)).toList()..sort(
-          (a, b) => b.time.compareTo(a.time),
-        );
+              for (final item in _incoming)
+                if (item.status == SwapRequestStatus.pending)
+                  AppNotification(
+                    id: 'request-${item.id}',
+                    otherUid: item.senderUid,
+                    time: item.createdAt,
+                    icon: Icons.person_add_alt_1_outlined,
+                    text: NotificationText.request,
+                    route: requests,
+                  ),
+              for (final item in _outgoing)
+                if (item.status != SwapRequestStatus.pending)
+                  AppNotification(
+                    id: 'answer-${item.id}',
+                    otherUid: item.receiverUid,
+                    time: item.updatedAt,
+                    icon: item.status == SwapRequestStatus.accepted
+                        ? Icons.check_circle_outline
+                        : Icons.cancel_outlined,
+                    text: item.status == SwapRequestStatus.accepted
+                        ? NotificationText.accepted
+                        : NotificationText.declined,
+                    route: item.status == SwapRequestStatus.accepted
+                        ? (name: '/chat', argument: item.id)
+                        : requests,
+                  ),
+              for (final item in _sessions)
+                if ((item.status != ScheduledSessionStatus.pending ||
+                        item.proposedByUid != _uid) &&
+                    !item.isExpiredAt(DateTime.now()))
+                  AppNotification(
+                    id: 'session-${item.id}-${item.status.name}',
+                    otherUid: item.participantUids.firstWhere(
+                      (uid) => uid != _uid,
+                    ),
+                    time: item.updatedAt,
+                    icon: Icons.event_available_outlined,
+                    text: (name) =>
+                        NotificationText.session(name, item.startsAt),
+                    detail: switch (item.status) {
+                      ScheduledSessionStatus.pending =>
+                        'Waiting for your answer',
+                      ScheduledSessionStatus.accepted => 'Confirmed',
+                      ScheduledSessionStatus.declined => 'Declined',
+                      ScheduledSessionStatus.cancelled => 'Cancelled',
+                    },
+                    route: schedule,
+                  ),
+              for (final item in _missedCalls)
+                AppNotification(
+                  id: 'call-${item.id}',
+                  otherUid: item.callerUid,
+                  time: item.createdAt,
+                  icon: Icons.phone_missed_outlined,
+                  text: NotificationText.missedCall,
+                  route: (name: '/chat', argument: item.requestId),
+                ),
+            ]
+            .where((item) => _visible(item.otherUid) && !_isCleared(item))
+            .toList()
+          ..sort((a, b) => b.time.compareTo(a.time));
     return items.take(50).toList(growable: false);
+  }
+
+  bool _isCleared(AppNotification item) {
+    final clearedAt = _clearedAt;
+    return _dismissed.contains(item.id) ||
+        (clearedAt != null && !item.time.isAfter(clearedAt));
   }
 }
 

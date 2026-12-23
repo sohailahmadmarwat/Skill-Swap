@@ -15,6 +15,7 @@ import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
 import 'rating_screen.dart';
 
+/// My Requests, with an Incoming and an Outgoing tab.
 class SwapRequestsScreen extends StatefulWidget {
   const SwapRequestsScreen({super.key, this.firestoreService});
 
@@ -308,17 +309,21 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Connects the two tabs with their pages
     return DefaultTabController(
       length: 2,
       child: Scaffold(
+        // Top bar with back arrow, title and tabs
         appBar: AppBar(
           elevation: 0,
+          // Back arrow
           leading: IconButton(
             tooltip: 'Back',
             icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
             onPressed: () => Navigator.pop(context),
           ),
           title: const Text('My Requests'),
+          // The two tabs
           bottom: TabBar(
             indicatorColor: AppColors.accent,
             labelColor: AppColors.accent,
@@ -329,8 +334,10 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
             ],
           ),
         ),
+        // The page of each tab
         body: TabBarView(
           children: [
+            // Requests from other students
             _SwapRequestListTab(
               key: const ValueKey('incomingRequestsTab'),
               service: _service,
@@ -350,6 +357,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
               onUndoDecline: _undoDecline,
               onWithdraw: _withdraw,
             ),
+            // Requests you sent
             _SwapRequestListTab(
               key: const ValueKey('outgoingRequestsTab'),
               service: _service,
@@ -376,6 +384,7 @@ class _SwapRequestsScreenState extends State<SwapRequestsScreen> {
   }
 }
 
+/// The list in one tab. Incoming and Outgoing use the same widget.
 class _SwapRequestListTab extends StatefulWidget {
   const _SwapRequestListTab({
     super.key,
@@ -452,6 +461,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
     setState(_subscribe);
   }
 
+  /// Icon with a message, for an empty list or an error, and a button.
   Widget _stateMessage({
     required IconData icon,
     required String message,
@@ -467,6 +477,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
           children: [
             Icon(icon, color: AppColors.textSecondary, size: 40),
             const SizedBox(height: 12),
+            // Message
             Text(
               message,
               textAlign: TextAlign.center,
@@ -478,6 +489,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),
+              // Main button, for example "Find Matches"
               ElevatedButton.icon(
                 onPressed: onAction,
                 icon: const Icon(Icons.auto_awesome_outlined, size: 18),
@@ -486,6 +498,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
             ],
             if (onRetry != null) ...[
               const SizedBox(height: 12),
+              // "Retry" button
               TextButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh),
@@ -521,6 +534,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
         }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
+          // Loading circle
           return Center(
             child: CircularProgressIndicator(color: AppColors.accent),
           );
@@ -536,6 +550,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
           );
         }
 
+        // The list of requests
         return ListView.separated(
           padding: const EdgeInsets.all(16),
           itemCount: requests.length,
@@ -572,6 +587,7 @@ class _SwapRequestListTabState extends State<_SwapRequestListTab> {
   }
 }
 
+/// One request: student, skills, note, date and the buttons that fit.
 class _SwapRequestCard extends StatelessWidget {
   const _SwapRequestCard({
     required this.request,
@@ -622,11 +638,13 @@ class _SwapRequestCard extends StatelessWidget {
     SwapRequestStatus.rejected => AppStatus.declined,
   };
 
+  /// Photo, name and department of the other student.
   Widget _buildProfile(BuildContext context) {
     return FutureBuilder<Student?>(
       future: profileFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          // The profile could not be loaded
           return Row(
             children: [
               Icon(Icons.person_off_outlined, color: AppColors.textSecondary),
@@ -637,11 +655,13 @@ class _SwapRequestCard extends StatelessWidget {
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
               ),
+              // "Retry" button
               TextButton(onPressed: onRetryProfile, child: const Text('Retry')),
             ],
           );
         }
         if (snapshot.connectionState == ConnectionState.waiting) {
+          // While loading
           return Row(
             children: [
               SizedBox(
@@ -665,6 +685,7 @@ class _SwapRequestCard extends StatelessWidget {
 
         final student = snapshot.data;
         if (student == null) {
+          // The account no longer exists
           return Row(
             children: [
               Icon(Icons.person_off_outlined, color: AppColors.textSecondary),
@@ -677,14 +698,17 @@ class _SwapRequestCard extends StatelessWidget {
           );
         }
 
+        // The profile
         return Row(
           children: [
+            // Photo
             UserAvatar(name: student.name, image: student.image, radius: 24),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Name
                   Text(
                     student.name,
                     style: TextStyle(
@@ -694,6 +718,7 @@ class _SwapRequestCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
+                  // Department
                   Text(
                     student.department,
                     style: TextStyle(
@@ -710,10 +735,12 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
+  /// Pending, Accepted or Declined.
   Widget _buildStatus() => StatusBadge(_status);
 
   @override
   Widget build(BuildContext context) {
+    // The card
     return Container(
       key: ValueKey('swapRequestCard-${request.id}'),
       padding: const EdgeInsets.all(16),
@@ -721,6 +748,7 @@ class _SwapRequestCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Student on the left, status on the right
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -743,12 +771,14 @@ class _SwapRequestCard extends StatelessWidget {
           if (request.message != null &&
               request.message!.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
+            // Personal message
             Text(
               request.message!,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
           ],
           const SizedBox(height: 14),
+          // Date the request was sent
           Row(
             children: [
               Icon(
@@ -766,6 +796,7 @@ class _SwapRequestCard extends StatelessWidget {
           ),
           if (request.status == SwapRequestStatus.accepted) ...[
             const SizedBox(height: 10),
+            // Accepted: Rate, Schedule and Open Chat
             Align(
               alignment: Alignment.centerRight,
               child: _buildAcceptedActions(),
@@ -773,16 +804,19 @@ class _SwapRequestCard extends StatelessWidget {
           ] else if (incoming &&
               request.status == SwapRequestStatus.pending) ...[
             const SizedBox(height: 8),
+            // Incoming and pending: Decline and Accept
             Align(alignment: Alignment.centerRight, child: _buildActions()),
           ] else if (!incoming &&
               request.status == SwapRequestStatus.pending) ...[
             const SizedBox(height: 8),
+            // Outgoing and pending: what happens next
             Text(
               'Request sent — waiting for a reply. Chat and scheduling unlock once it is accepted.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
             ),
             Align(
               alignment: Alignment.centerRight,
+              // "Cancel request" button
               child: TextButton.icon(
                 key: ValueKey('withdrawRequest-${request.id}'),
                 onPressed: isProcessing ? null : onWithdraw,
@@ -796,6 +830,7 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
+  /// One line such as "You learn: Python".
   Widget _skillLine(String label, String skill) => Row(
     children: [
       SizedBox(
@@ -818,8 +853,10 @@ class _SwapRequestCard extends StatelessWidget {
     ],
   );
 
+  /// Accept and Decline, or the state after tapping one of them.
   Widget _buildActions() {
     if (isProcessing) {
+      // While the answer is being saved
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -846,6 +883,7 @@ class _SwapRequestCard extends StatelessWidget {
       );
     }
     if (isDeclinePending) {
+      // Just declined: Undo for a few seconds
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -856,6 +894,7 @@ class _SwapRequestCard extends StatelessWidget {
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
           const SizedBox(width: 6),
+          // "Undo" button
           TextButton.icon(
             key: ValueKey('undoDecline-${request.id}'),
             onPressed: onUndoDecline,
@@ -869,12 +908,14 @@ class _SwapRequestCard extends StatelessWidget {
     return Wrap(
       spacing: 6,
       children: [
+        // "Decline" button
         TextButton(
           key: ValueKey('rejectRequest-${request.id}'),
           onPressed: onReject,
           style: TextButton.styleFrom(foregroundColor: AppColors.error),
           child: const Text('Decline'),
         ),
+        // "Accept" button
         ElevatedButton(
           key: ValueKey('acceptRequest-${request.id}'),
           onPressed: onAccept,
@@ -889,6 +930,7 @@ class _SwapRequestCard extends StatelessWidget {
     );
   }
 
+  /// Rate, Schedule and Open Chat, for an accepted request.
   Widget _buildAcceptedActions() => ListenableBuilder(
     listenable: AppActivity.instance,
     builder: (context, _) {
@@ -898,6 +940,7 @@ class _SwapRequestCard extends StatelessWidget {
         runSpacing: 6,
         alignment: WrapAlignment.end,
         children: [
+          // "Rate" button, or the stars already given
           OutlinedButton.icon(
             key: ValueKey('rateRequest-${request.id}'),
             onPressed: onOpenRating,
@@ -914,6 +957,7 @@ class _SwapRequestCard extends StatelessWidget {
                   : 'Rated ${existingRating.rating}/5',
             ),
           ),
+          // "Schedule" button
           OutlinedButton.icon(
             key: ValueKey('scheduleRequest-${request.id}'),
             onPressed: isOpeningSchedule ? null : onOpenSchedule,
@@ -929,6 +973,7 @@ class _SwapRequestCard extends StatelessWidget {
                 : const Icon(Icons.event_available_outlined, size: 16),
             label: Text(isOpeningSchedule ? 'Opening...' : 'Schedule'),
           ),
+          // "Open Chat" button
           ElevatedButton.icon(
             key: ValueKey('openChat-${request.id}'),
             onPressed: isOpeningChat ? null : onOpenChat,

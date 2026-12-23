@@ -103,16 +103,19 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
   Widget build(BuildContext context) {
     final controller = _controller;
     if (controller == null) {
+      // Before the video is ready: a spinner, or an error
       return Center(
         child: _failed
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
+                    // Error text
                     'This video could not be played here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textPrimary),
                   ),
+                  // "Retry" button
                   TextButton.icon(
                     onPressed: _retry,
                     icon: const Icon(Icons.refresh),
@@ -131,17 +134,21 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
       valueListenable: controller,
       builder: (context, value, _) {
         final length = knownLength(value.duration);
+        // The picture with the controls below
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
+              // Keeps the shape of the video
               child: AspectRatio(
                 aspectRatio: value.aspectRatio,
                 child: ExcludeSemantics(child: VideoPlayer(controller)),
               ),
             ),
+            // Play button, slider and time
             Row(
               children: [
+                // Play / Pause button
                 IconButton(
                   key: const ValueKey('videoPlayButton'),
                   tooltip: value.isPlaying ? 'Pause video' : 'Play video',
@@ -167,6 +174,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                 Expanded(
                   child: length == null
                       ? const SizedBox.shrink()
+                      // Slider to jump to another moment
                       : Slider(
                           value: value.position.inMilliseconds
                               .clamp(0, length.inMilliseconds)
@@ -183,6 +191,7 @@ class _ChatVideoPlayerState extends State<ChatVideoPlayer> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
+                  // Time played and total time
                   child: Text(
                     length == null
                         ? formatLength(value.position)

@@ -18,8 +18,10 @@ import '../widgets/app_search_field.dart';
 import '../widgets/count_badge.dart';
 import '../widgets/notification_prompt.dart';
 import '../widgets/student_card.dart';
+import '../widgets/theme_menu_button.dart';
 import '../widgets/user_avatar.dart';
 
+/// Home: search, shortcuts, categories and the list of students.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.firestoreService});
 
@@ -220,6 +222,8 @@ class _HomeScreenState extends State<HomeScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
+                // The parts of Home, from top to bottom. Move a line to move
+                // that part.
                 _section(_header(), top: 8),
                 if (!_searching) _section(_greetingText(), top: 16),
                 SliverPadding(
@@ -228,8 +232,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   sliver: SliverToBoxAdapter(child: _searchField()),
                 ),
                 if (_searching)
+                  // While searching: the results
                   ..._searchResults()
                 else ...[
+                  // Otherwise: card for new users, shortcuts, categories,
+                  // notification card and the list of students
                   if (_needsSkills) _section(_onboarding()),
                   _section(_quickActions()),
                   _section(_categoryTiles()),
@@ -247,11 +254,13 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// Puts the usual space around one part of the page.
   Widget _section(Widget child, {double top = 24}) => SliverPadding(
     padding: EdgeInsets.fromLTRB(16, top, 16, 0),
     sliver: SliverToBoxAdapter(child: child),
   );
 
+  /// A section heading, for example "Categories".
   Widget _title(String text) => Semantics(
     header: true,
     child: Text(
@@ -264,14 +273,17 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// The top row: menu, logo, name, theme, bell and your photo.
   Widget _header() => Row(
     children: [
+      // Menu button; opens the side menu
       IconButton(
         tooltip: 'Open navigation menu',
         icon: Icon(Icons.menu_rounded, color: AppColors.textPrimary),
         onPressed: () => _scaffoldKey.currentState?.openDrawer(),
       ),
       const SizedBox(width: 4),
+      // Logo box
       Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
@@ -286,17 +298,24 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       const SizedBox(width: 10),
       Expanded(
-        child: Text(
-          'SkillSwap',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
+        // Gets a little smaller on narrow phones instead of being cut off.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          // App name
+          child: Text(
+            'SkillSwap',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
       ),
+      // Light / Dark theme button
+      const ThemeMenuButton(),
+      // Bell with the number of new notifications
       ListenableBuilder(
         listenable: AppActivity.instance,
         builder: (context, _) => IconButton(
@@ -313,6 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       const SizedBox(width: 4),
+      // Your photo; opens your profile
       Tooltip(
         message: 'My profile',
         child: UserAvatar(
@@ -328,9 +348,11 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
+  /// "Good morning, ..." and the line below it.
   Widget _greetingText() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      // Greeting
       Text(
         _greeting,
         style: TextStyle(
@@ -339,6 +361,7 @@ class _HomeScreenState extends State<HomeScreen> {
           fontWeight: FontWeight.bold,
         ),
       ),
+      // Question below the greeting
       Text(
         'What do you want to learn today?',
         style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
@@ -346,6 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
+  /// The search box. While searching it shows an "x" to close.
   Widget _searchField() => AppSearchField(
     fieldKey: _searchFieldKey,
     controller: _searchController,
@@ -353,6 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
     hintText: 'Search name, skill or category',
     onChanged: _onSearchChanged,
     suffixIcon: _searching
+        // "x" button, only while searching
         ? IconButton(
             key: const ValueKey('closeSearchButton'),
             tooltip: 'Close search',
@@ -362,6 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : null,
   );
 
+  /// Card for new users who have not added skills yet.
   Widget _onboarding() => Container(
     key: const ValueKey('homeOnboardingCard'),
     padding: const EdgeInsets.all(16),
@@ -371,11 +397,13 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         _title('Complete your profile to get matches'),
         const SizedBox(height: 6),
+        // Explanation
         Text(
           'Add at least one skill you can teach and one you want to learn.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
         ),
         const SizedBox(height: 12),
+        // "Add your skills" button
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
@@ -388,10 +416,12 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// The four shortcuts: Matches, Requests, Sessions and My Skills.
   Widget _quickActions() => ListenableBuilder(
     listenable: AppActivity.instance,
     builder: (context, _) => Row(
       children: [
+        // Shortcut: people who match your skills
         _tile(
           key: const ValueKey('homeQuickActionMatches'),
           label: 'Matches',
@@ -399,6 +429,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => Navigator.pushNamed(context, '/match'),
         ),
         const SizedBox(width: 8),
+        // Shortcut: swap requests, with the number waiting
         _tile(
           key: const ValueKey('homeQuickActionRequests'),
           label: 'Requests',
@@ -407,13 +438,16 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => Navigator.pushNamed(context, '/swap-requests'),
         ),
         const SizedBox(width: 8),
+        // Shortcut: sessions, with the number waiting
         _tile(
           key: const ValueKey('homeQuickActionSessions'),
           label: 'Sessions',
           icon: Icons.event_available_outlined,
+          count: AppActivity.instance.pendingSessions,
           onTap: () => Navigator.pushNamed(context, '/schedule'),
         ),
         const SizedBox(width: 8),
+        // Shortcut: edit your skills
         _tile(
           key: const ValueKey('homeQuickActionSkills'),
           label: 'My Skills',
@@ -424,6 +458,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// The category tiles. Tapping one filters the list of students.
   Widget _categoryTiles() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -445,6 +480,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
+  /// One square tile: icon, label and an optional number. Used by the shortcuts
+  /// and the categories.
   Widget _tile({
     Key? key,
     required String label,
@@ -459,6 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Semantics(
         button: true,
         selected: selected,
+        // Background and border of the tile
         child: Material(
           key: key,
           color: chosen ? AppColors.sentBubble : AppColors.surface,
@@ -468,6 +506,7 @@ class _HomeScreenState extends State<HomeScreen> {
               color: chosen ? AppColors.accent : AppColors.border,
             ),
           ),
+          // Makes the tile tappable
           child: InkWell(
             borderRadius: radius,
             onTap: onTap,
@@ -475,6 +514,7 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
               child: Column(
                 children: [
+                  // Icon with the number on its corner
                   CountBadge(
                     count,
                     // The tick says the same as the colour.
@@ -485,6 +525,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
+                  // Label; it shrinks instead of being cut off
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -505,8 +546,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Heading of the student list with "See All" or "Clear" on the right.
   Widget _discoverTitle() => Row(
     children: [
+      // Heading
       Expanded(
         child: _title(
           _category == null
@@ -514,6 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
               : 'Students who teach $_category',
         ),
       ),
+      // "See All" opens Search; "Clear" removes the category
       TextButton(
         onPressed: _category == null
             ? () => Navigator.pushNamed(context, '/search')
@@ -560,6 +604,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (everyone == null) return [_waitingForEveryone()];
     if (_query.isEmpty) {
       return [
+        // Hint before anything is typed
         SliverToBoxAdapter(
           child: _message(
             Icons.search_rounded,
@@ -579,6 +624,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return _cards(found, empty: 'No students found');
   }
 
+  /// Loading circle, or the error with Retry, while all students load.
   Widget _waitingForEveryone() => SliverToBoxAdapter(
     child: _everyoneError != null
         ? _problem(_everyoneError!, _loadEveryone)
@@ -595,6 +641,7 @@ class _HomeScreenState extends State<HomeScreen> {
           itemCount: students.length,
           itemBuilder: (context, index) {
             final student = students[index];
+            // One student card
             return StudentCard(
               key: ValueKey(student.id),
               student: student,
@@ -608,12 +655,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
   ];
 
+  /// An icon with a text, for an empty list.
   Widget _message(IconData icon, String text) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
     child: Column(
       children: [
         Icon(icon, color: AppColors.textSecondary, size: 40),
         const SizedBox(height: 10),
+        // Text
         Text(
           text,
           textAlign: TextAlign.center,
@@ -623,9 +672,11 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// An error text with a Retry button.
   Widget _problem(String text, Future<void> Function() retry) => Column(
     children: [
       _message(Icons.cloud_off_rounded, text),
+      // "Retry" button
       OutlinedButton.icon(
         onPressed: retry,
         icon: const Icon(Icons.refresh_rounded),
@@ -635,6 +686,7 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 }
 
+/// A loading circle with space around it.
 class _Spinner extends StatelessWidget {
   const _Spinner();
 

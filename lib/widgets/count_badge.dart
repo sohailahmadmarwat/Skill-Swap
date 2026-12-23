@@ -13,6 +13,7 @@ class CountBadge extends StatelessWidget {
   static String label(int count) => count > 99 ? '99+' : '$count';
 
   @override
+  // The number in a small circle on the icon
   Widget build(BuildContext context) => Badge(
     isLabelVisible: count > 0,
     backgroundColor: AppColors.accent,
@@ -34,6 +35,7 @@ class CountPill extends StatelessWidget {
   final int count;
 
   @override
+  // Rounded background of the number
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(minWidth: 22),
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -41,6 +43,7 @@ class CountPill extends StatelessWidget {
       color: AppColors.accent,
       borderRadius: BorderRadius.circular(12),
     ),
+    // The number
     child: Text(
       CountBadge.label(count),
       semanticsLabel: '${CountBadge.label(count)} unread',

@@ -4,6 +4,9 @@
 //   flutter build web --dart-define=USE_FIREBASE_EMULATORS=true -o build/web-e2e
 //   npx firebase-tools emulators:exec --project demo-skillswap \
 //     --only auth,firestore,storage "node tool/e2e/two_users.mjs"
+//
+// E2E_SKIP_FILES=1 leaves out files and voice messages, for emulator versions
+// that refuse uploads.
 import assert from 'node:assert/strict';
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -288,6 +291,185 @@ try {
     await seen(aisha, /hi aisha/i);
   });
 
+  // The middle of a control, for holding and sliding.
+  const middle = async (student, text) => {
+    const target = await seen(student, text);
+    await student.page.waitForTimeout(1200);
+    const box = await target.boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const go = async (student, address) => {
+    await student.page.evaluate((to) => { location.hash = to; }, address);
+    await student.page.waitForTimeout(2500);
+  };
+  const gone = ({ page }, text) => page.getByText(text).or(page.getByLabel(text)).first()
+    .waitFor({ state: 'detached', timeout: 15_000 });
+  const slide = async (student, text) => {
+    const [x, y] = await middle(student, text);
+    await student.page.mouse.move(x + 120, y);
+    await student.page.mouse.down();
+    await student.page.mouse.move(x - 170, y, { steps: 15 });
+    await student.page.mouse.up();
+  };
+
+  await check('two ticks when the other student is online, coloured when read', async () => {
+    await go(bilal, '/home');
+    // In accessibility mode a text box keeps its old focus after Send.
+    await aisha.page.mouse.click(200, 400);
+    await type(aisha, 'Are you online');
+    await press(aisha, /send message/i);
+    await seen(aisha, /delivered/i);
+    await shot(aisha, 'new-1-delivered');
+    await go(aisha, '/messages');
+    await seen(aisha, /delivered/i);
+    await shot(aisha, 'new-2-list-ticks');
+  });
+
+  await check('holding a chat deletes it for one student, a new message brings it back', async () => {
+    await go(bilal, '/messages');
+    const [x, y] = await middle(bilal, /are you online/i);
+    await bilal.page.mouse.move(x, y);
+    await bilal.page.mouse.down();
+    await bilal.page.waitForTimeout(900);
+    await bilal.page.mouse.up();
+    await shot(bilal, 'new-3-hold');
+    await press(bilal, /delete chat/i);
+    await seen(bilal, /delete this chat\?/i);
+    await press(bilal, /^delete chat$/i);
+    await gone(bilal, /are you online/i);
+    await shot(bilal, 'new-4-deleted');
+    // Still gone after a refresh, and still there for the other student.
+    await bilal.page.reload();
+    await seen(bilal, /no chats here/i);
+    await seen(aisha, /are you online/i);
+    await press(aisha, /are you online/i);
+    await seen(aisha, /hello bilal/i);
+    await type(aisha, 'Back again');
+    await press(aisha, /send message/i);
+    await press(bilal, /back again/i);
+    await button(bilal, /send a photo, video or document/i).waitFor();
+    await seen(bilal, /back again/i);
+    assert.equal(await bilal.page.getByText(/hello bilal/i).count(), 0, 'deleted messages came back');
+    await shot(bilal, 'new-5-back');
+  });
+
+  await check('notifications: slide, undo, clear all', async () => {
+    const text = /bilal accepted your request/i;
+    await go(aisha, '/notifications');
+    await slide(aisha, text);
+    await seen(aisha, /notification cleared/i);
+    await shot(aisha, 'new-6-slid');
+    await press(aisha, /^undo$/i);
+    await seen(aisha, text);
+    await press(aisha, /clear all notifications/i);
+    await seen(aisha, /clear all notifications\?/i);
+    await press(aisha, /^clear( all)?$/i);
+    await seen(aisha, /no notifications yet/i);
+    await aisha.page.reload();
+    await seen(aisha, /no notifications yet/i);
+    await shot(aisha, 'new-7-cleared');
+  });
+
+  await check('the theme is chosen in the Home header and stays after a refresh', async () => {
+    const dark = async () => {
+      const png = await bilal.page.screenshot({ clip: { x: 4, y: 400, width: 2, height: 2 } });
+      return bilal.page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        const paint = canvas.getContext('2d');
+        paint.drawImage(image, 0, 0);
+        const [r, g, b] = paint.getImageData(0, 0, 1, 1).data;
+        return r + g + b < 384;
+      }, png.toString('base64'));
+    };
+    const choose = async (option) => {
+      await press(bilal, /light or dark theme/i);
+      await bilal.page.waitForTimeout(800);
+      await bilal.page.getByRole('menuitem', { name: option }).or(button(bilal, option)).first().click();
+      await bilal.page.waitForTimeout(1500);
+    };
+    await go(bilal, '/home');
+    await choose(/^dark/i);
+    assert.equal(await dark(), true);
+    await shot(bilal, 'new-8-dark');
+    await bilal.page.reload();
+    await button(bilal, /light or dark theme/i).waitFor();
+    assert.equal(await dark(), true, 'the choice was forgotten');
+    await choose(/^light/i);
+    assert.equal(await dark(), false);
+    await shot(bilal, 'new-9-light');
+  });
+
+  const logIn = async (student, email, secret) => {
+    const inputs = student.page.locator('input');
+    await button(student, /^log in$/i).waitFor();
+    await student.page.waitForTimeout(1200);
+    await fill(student.page, inputs.nth(0), email);
+    await fill(student.page, inputs.nth(1), secret);
+    await press(student, /^log in$/i);
+    await button(student, /open navigation menu/i).waitFor();
+  };
+  const logOut = async (student) => {
+    await go(student, '/home');
+    await press(student, /open navigation menu/i);
+    await shot(student, 'new-10-menu');
+    await press(student, /^log out$/i);
+    await seen(student, /log out of skillswap/i);
+    await student.page.waitForTimeout(1200);
+    await student.page.getByRole('button', { name: /^log out$/i }).last().click();
+  };
+
+  await check('the password and the email are changed in Settings', async () => {
+    const next = 'another-password-456';
+    await go(bilal, '/settings');
+    await shot(bilal, 'new-11-settings');
+    await press(bilal, /change password/i);
+    const inputs = bilal.page.locator('input');
+    await inputs.nth(2).waitFor();
+    await fill(bilal.page, inputs.nth(0), 'wrong-password');
+    await fill(bilal.page, inputs.nth(1), next);
+    await fill(bilal.page, inputs.nth(2), next);
+    await bilal.page.keyboard.press('Enter');
+    await seen(bilal, /password is (not correct|incorrect|wrong)/i);
+    await shot(bilal, 'new-12-wrong-password');
+    await fill(bilal.page, inputs.nth(0), password);
+    await press(bilal, /^change$/i);
+    await seen(bilal, /password (was |is |has been )?changed/i);
+    await logOut(bilal);
+    await logIn(bilal, bilal.email, next);
+
+    const email = `new-${bilal.email}`;
+    await go(bilal, '/settings');
+    await press(bilal, /change email/i);
+    await inputs.nth(1).waitFor();
+    await fill(bilal.page, inputs.nth(0), email);
+    await fill(bilal.page, inputs.nth(1), next);
+    await bilal.page.keyboard.press('Enter');
+    await seen(bilal, /we sent a link/i);
+    const { oobCodes } = await (await fetch(
+      `http://127.0.0.1:9099/emulator/v1/projects/${projectId}/oobCodes`)).json();
+    const mail = oobCodes.findLast((code) => code.requestType === 'VERIFY_AND_CHANGE_EMAIL');
+    assert.ok(mail, 'no confirmation email');
+    assert.ok((await fetch(mail.oobLink)).ok, 'the link did not work');
+    await bilal.page.reload();
+    await bilal.page.waitForTimeout(5000);
+    await shot(bilal, 'new-13-after-link');
+    if (await button(bilal, /open navigation menu|change email/i).count()) await logOut(bilal);
+    else if (await button(bilal, /get started/i).count()) await press(bilal, /get started/i);
+    await logIn(bilal, email, next);
+    bilal.email = email;
+    await shot(bilal, 'new-14-new-email');
+    await go(bilal, '/messages');
+    await press(bilal, /back again/i);
+    await button(bilal, /send a photo, video or document/i).waitFor();
+    await go(aisha, '/messages');
+    await press(aisha, /back again/i);
+    await button(aisha, /send a photo, video or document/i).waitFor();
+  });
+
+  if (!process.env.E2E_SKIP_FILES) {
   const attach = async (student, option, file) => {
     await press(student, /send a photo, video or document/i);
     const chooser = student.page.waitForEvent('filechooser');
@@ -371,6 +553,8 @@ try {
     await shot(bilal, '6-voice');
   });
 
+  }
+
   await check('a video call connects and shows both cameras', async () => {
     await press(aisha, /^call bilal/i);
     await press(aisha, /^video call$/i);
@@ -449,6 +633,17 @@ try {
       if (slow.maxBitrate <= 400_000) break;
     }
     console.log('  slow camera', JSON.stringify(slow));
+    // Newer Chrome versions (seen with 159) do not slow calls down any more.
+    // The 60 ms delay asked for above shows whether this one did.
+    const delay = await aisha.page.evaluate(async () => {
+      const stats = [...(await window.calls.at(-1).getStats()).values()];
+      return stats.find((item) => item.type === 'candidate-pair' && item.nominated)?.currentRoundTripTime;
+    });
+    if (delay < 0.05) {
+      console.log('  NOT TESTED: this Chrome does not slow calls down');
+      await network.detach();
+      return;
+    }
     assert.ok(slow.maxBitrate <= 400_000, 'still sends more than the connection can carry');
     assert.ok(slow.fps >= 8, 'the picture is stuck');
     await network.send('Network.emulateNetworkConditions', {
@@ -481,7 +676,7 @@ try {
     await seen(aisha, /^video call/i);
     await audit(aisha, 'chat');
     for (const address of ['/home', '/search', '/match', '/swap-requests', '/schedule',
-      '/messages', '/notifications', '/my-profile', '/edit-profile', '/rating', '/account', '/privacy']) {
+      '/messages', '/notifications', '/my-profile', '/edit-profile', '/rating', '/account', '/settings', '/privacy']) {
       await visit(aisha, address);
     }
     // E2E_WIDE=1 also takes pictures at computer size, to compare the widths.

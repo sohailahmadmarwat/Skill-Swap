@@ -122,6 +122,36 @@ class FirebaseAuthService {
       ) ??
       false;
 
+  String? get currentEmail => _auth.currentUser?.email;
+
+  /// Firebase allows changing the sign-in only just after the password was
+  /// entered, so it is always asked for again.
+  Future<User> _confirmPassword(String password) async {
+    final user = _requireUser(_auth.currentUser, 'signed-in');
+    await user.reauthenticateWithCredential(
+      EmailAuthProvider.credential(email: user.email ?? '', password: password),
+    );
+    return user;
+  }
+
+  /// Sends a link to [newEmail]. The address changes when the link is opened,
+  /// so a typing mistake can never lock anyone out.
+  Future<void> changeEmail({
+    required String password,
+    required String newEmail,
+  }) async {
+    final user = await _confirmPassword(password);
+    await user.verifyBeforeUpdateEmail(newEmail.trim());
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = await _confirmPassword(currentPassword);
+    await user.updatePassword(newPassword);
+  }
+
   /// Confirms identity first, so nothing is erased unless the final step
   /// (removing the sign-in itself) is also allowed.
   Future<void> deleteAccount({String? password}) async {

@@ -25,6 +25,7 @@ class StudentCard extends StatelessWidget {
   /// Runs before leaving the screen, for example to remember a search.
   final VoidCallback? onOpen;
 
+  /// One line such as "Teaches: Python, Figma".
   Widget _skills(String label, List<String> skills) => Padding(
     padding: const EdgeInsets.only(top: 4),
     child: Text(
@@ -38,10 +39,12 @@ class StudentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
+    // Card background and border
     child: DecoratedBox(
       decoration: AppColors.card(),
       child: Material(
         type: MaterialType.transparency,
+        // Tapping the card opens the profile
         child: InkWell(
           borderRadius: BorderRadius.circular(AppColors.cardRadius),
           onTap: () {
@@ -53,8 +56,10 @@ class StudentCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Photo, name and heart
                 Row(
                   children: [
+                    // Profile photo
                     UserAvatar(
                       name: student.name,
                       image: student.image,
@@ -65,6 +70,7 @@ class StudentCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Name
                           Text(
                             student.name,
                             maxLines: 1,
@@ -75,6 +81,7 @@ class StudentCard extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          // Department
                           Text(
                             student.department,
                             maxLines: 1,
@@ -88,6 +95,7 @@ class StudentCard extends StatelessWidget {
                       ),
                     ),
                     if (onFavoriteToggle != null)
+                      // Heart button: save to favorites
                       IconButton(
                         tooltip: isFavorite
                             ? 'Remove from favorites'
@@ -107,8 +115,10 @@ class StudentCard extends StatelessWidget {
                 _skills('Teaches', teachingSkills(student)),
                 _skills('Wants to learn', learningSkills(student)),
                 const SizedBox(height: 8),
+                // Rating on the left, button on the right
                 Row(
                   children: [
+                    // Star icon
                     Icon(
                       Icons.star_rounded,
                       color: AppColors.accent,
@@ -117,6 +127,7 @@ class StudentCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Expanded(
+                      // The rating, kept up to date
                       child: ListenableBuilder(
                         listenable: AppActivity.instance,
                         builder: (context, _) {
@@ -138,6 +149,7 @@ class StudentCard extends StatelessWidget {
                         },
                       ),
                     ),
+                    // Connect / Pending / Respond / Message button
                     ConnectButton(
                       key: ValueKey('connect-${student.id}'),
                       student: student,

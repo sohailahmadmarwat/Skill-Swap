@@ -8,6 +8,7 @@ class TapArea extends StatelessWidget {
   final Widget child;
 
   @override
+  // At least 48 by 48, with the child in the middle
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     child: Center(widthFactor: 1, heightFactor: 1, child: child),

@@ -129,6 +129,7 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
     });
   }
 
+  /// Shows the screen, or the reason why it is not allowed.
   @override
   Widget build(BuildContext context) => _accessFuture == null
       ? ValueListenableBuilder(
@@ -142,6 +143,7 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
         )
       : _waitingForCheck();
 
+  /// A loading circle until the check is done.
   Widget _waitingForCheck() => FutureBuilder<_AccessState>(
     future: _accessFuture,
     builder: (context, snapshot) {
@@ -152,6 +154,7 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
     },
   );
 
+  /// Picks the page for each result of the check.
   Widget _screenFor(
     _AccessState? state,
     String? suspensionReason,
@@ -175,6 +178,7 @@ class _VerifiedUserGateState extends State<VerifiedUserGate> {
   };
 }
 
+/// Shown when nobody is signed in.
 class _SignedOutMessage extends StatelessWidget {
   const _SignedOutMessage({
     this.message = 'Please sign in with a verified account to continue.',
@@ -192,12 +196,14 @@ class _SignedOutMessage extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Text
               Text(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textPrimary, fontSize: 16),
               ),
               const SizedBox(height: 16),
+              // "Go to sign in" button
               ElevatedButton(
                 onPressed: () => Navigator.pushNamedAndRemoveUntil(
                   context,
@@ -214,6 +220,7 @@ class _SignedOutMessage extends StatelessWidget {
   );
 }
 
+/// Shown when the check failed, for example without internet.
 class _GateError extends StatelessWidget {
   const _GateError({required this.message, required this.onRetry});
 
@@ -230,12 +237,14 @@ class _GateError extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // What went wrong
               Text(
                 message,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 16),
+              // "Try again" button
               ElevatedButton(
                 onPressed: onRetry,
                 child: const Text('Try again'),
@@ -248,6 +257,7 @@ class _GateError extends StatelessWidget {
   );
 }
 
+/// Shown when an admin suspended the account.
 class _SuspendedAccountScreen extends StatelessWidget {
   const _SuspendedAccountScreen({required this.reason});
 
@@ -258,6 +268,7 @@ class _SuspendedAccountScreen extends StatelessWidget {
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(PageFrame.margin),
+        // Card in the middle
         child: Container(
           constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
           padding: const EdgeInsets.all(24),
@@ -267,6 +278,7 @@ class _SuspendedAccountScreen extends StatelessWidget {
             children: [
               Icon(Icons.block_rounded, color: AppColors.error, size: 52),
               const SizedBox(height: 14),
+              // Heading
               Text(
                 'Account Suspended',
                 textAlign: TextAlign.center,
@@ -277,6 +289,7 @@ class _SuspendedAccountScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
+              // Reason
               Text(
                 reason,
                 textAlign: TextAlign.center,
@@ -287,6 +300,7 @@ class _SuspendedAccountScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
+              // "Sign Out" button
               ElevatedButton.icon(
                 onPressed: () async {
                   await FirebaseAuth.instance.signOut();

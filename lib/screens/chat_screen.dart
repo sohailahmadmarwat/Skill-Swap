@@ -22,11 +22,13 @@ import '../widgets/chat_attachments.dart';
 import '../widgets/chat_bubble.dart';
 import '../widgets/chat_mic_button.dart';
 import '../widgets/emoji_panel.dart' deferred as emoji;
+import '../widgets/message_ticks.dart';
 import '../widgets/safety_actions.dart';
 import '../widgets/user_avatar.dart';
 import 'call_screen.dart';
 import 'rating_screen.dart';
 
+/// One chat between two students: messages, attachments, voice and calls.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -84,9 +86,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Conversation? _conversation;
   StreamSubscription<Conversation?>? _conversationSubscription;
-  ({bool online, DateTime lastSeen})? _presence;
-  StreamSubscription<({bool online, DateTime lastSeen})?>?
-  _presenceSubscription;
+  PresenceValue? _presence;
+  StreamSubscription<PresenceValue?>? _presenceSubscription;
+  final DeliveryTracker _delivery = DeliveryTracker();
   Timer? _presenceTimer;
   bool _markingRead = false;
   bool _visible = false;
@@ -128,12 +130,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppActivity.instance.addListener(_onActivity);
     _scrollController.addListener(_onScroll);
     _inputFocus.addListener(() {
       if (_inputFocus.hasFocus && _showEmoji) {
         setState(() => _showEmoji = false);
       }
     });
+    _clearedAt = AppActivity.instance.chatClearedAt(widget.requestId);
     _chatFuture = _loadChat();
   }
 
@@ -150,6 +154,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Messages up to this moment were deleted by this student.
+  DateTime? _clearedAt;
+
+  void _onActivity() {
+    final clearedAt = AppActivity.instance.chatClearedAt(widget.requestId);
+    if (mounted && clearedAt != _clearedAt) {
+      setState(() => _clearedAt = clearedAt);
+    }
+  }
+
+  bool _isDeleted(ConversationMessage message) {
+    final clearedAt = _clearedAt;
+    return clearedAt != null && !message.createdAt.isAfter(clearedAt);
+  }
+
   void _leaveChat() {
     if (AppActivity.instance.openChatId == widget.requestId) {
       AppActivity.instance.openChatId = null;
@@ -164,6 +183,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AppActivity.instance.removeListener(_onActivity);
     _leaveChat();
     _stopListening();
     _presenceTimer?.cancel();
@@ -254,10 +274,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       unawaited(_markRead());
     }, onError: (Object error) => debugPrint('Read ticks: $error'));
     _presenceSubscription = _service.watchPresence(otherUid).listen((value) {
-      if (mounted) setState(() => _presence = value);
+      if (!mounted) return;
+      setState(() {
+        _presence = value;
+        _delivery.update(value);
+      });
     }, onError: (Object error) => debugPrint('Last seen: $error'));
     _presenceTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted && _presence != null) setState(() {});
+      if (mounted && _presence != null) {
+        setState(() => _delivery.update(_presence));
+      }
     });
   }
 
@@ -292,7 +318,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _loadOlder() async {
     final requestId = widget.requestId;
-    if (_loadingOlder || !_hasOlder || requestId == null) return;
+    if (_loadingOlder || !_canLoadOlder || requestId == null) return;
     _loadingOlder = true;
     try {
       final older = await _service.getOlderMessages(
@@ -324,10 +350,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Newest first.
+  /// Nothing older than a deleted message is worth loading.
+  bool get _canLoadOlder => _hasOlder && !_messages.values.any(_isDeleted);
+
+  /// Newest first, without the ones this student deleted.
   List<ConversationMessage> get _sorted => [
     ..._queue.reversed.where((item) => !_messages.containsKey(item.id)),
-    ..._messages.values.toList()
+    ..._messages.values.where((item) => !_isDeleted(item)).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
   ];
 
@@ -640,11 +669,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (media != null && mounted) await _sendMedia(requestId, media);
   }
 
+  /// Replaces the text box while a voice message is recorded.
   Widget _buildRecordingBar(String requestId) => Row(
     children: [
       if (_holdingMic)
         const SizedBox(width: 12, height: 48)
       else
+        // "Cancel" button; not shown while the microphone is held
         TextButton.icon(
           key: const ValueKey('cancelVoiceButton'),
           onPressed: () => _finishRecording(requestId, send: false),
@@ -654,12 +685,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       Icon(Icons.fiber_manual_record_rounded, color: AppColors.error, size: 16),
       const SizedBox(width: 6),
+      // Recording time
       Text(
         formatLength(_recordingLength),
         semanticsLabel: 'Recording ${formatLength(_recordingLength)}',
         style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
       ),
       if (_holdingMic)
+        // Hint while holding the microphone
         Expanded(
           child: Text(
             _slideToCancel ? 'Let go to cancel' : '‹ Slide left to cancel',
@@ -673,6 +706,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ],
   );
 
+  /// Progress or error of the file being sent, above the text box.
   Widget _buildOutgoingStatus(String requestId) {
     final media = _outgoing!;
     final error = _attachmentError;
@@ -686,6 +720,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       padding: const EdgeInsets.only(left: 12, bottom: 8),
       child: Row(
         children: [
+          // Icon: sending or failed
           Icon(
             error == null ? Icons.upload_rounded : Icons.error_outline,
             color: error == null ? AppColors.primary : AppColors.error,
@@ -696,6 +731,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // What is being sent, or what went wrong
                 Text(
                   error ?? 'Sending $name...',
                   maxLines: 3,
@@ -709,6 +745,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ),
                 if (error == null) ...[
                   const SizedBox(height: 6),
+                  // Progress bar
                   LinearProgressIndicator(
                     value: _upload == null ? null : _progress,
                     color: AppColors.accent,
@@ -719,14 +756,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           ),
           if (error != null)
+            // "Retry" button after a failure
             TextButton(
               key: const ValueKey('retryAttachmentButton'),
               onPressed: () => _sendOutgoing(requestId),
               child: const Text('Retry'),
             ),
           if (error != null)
+            // "Discard" button after a failure
             TextButton(onPressed: _clearOutgoing, child: const Text('Discard'))
           else if (_upload != null)
+            // "Cancel" button during the upload
             TextButton(
               key: const ValueKey('cancelUploadButton'),
               onPressed: () => _upload?.cancel(),
@@ -739,6 +779,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _handleDraftChanged(String _) => setState(() {});
 
+  /// An icon with a text in the middle, for an empty chat or an error.
   Widget _stateMessage({
     required IconData icon,
     required String message,
@@ -752,6 +793,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           children: [
             Icon(icon, color: AppColors.textSecondary, size: 38),
             const SizedBox(height: 12),
+            // Text
             Text(
               message,
               textAlign: TextAlign.center,
@@ -759,6 +801,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             if (onRetry != null) ...[
               const SizedBox(height: 12),
+              // "Retry" button
               TextButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh),
@@ -771,12 +814,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Loads the chat first, then draws it.
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<_ChatData>(
       future: _chatFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          // The chat could not be opened
           return Scaffold(
             appBar: AppBar(title: const Text('Chat unavailable')),
             body: _stateMessage(
@@ -787,6 +832,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           );
         }
         if (!snapshot.hasData) {
+          // Loading
           return Scaffold(
             appBar: AppBar(title: const Text('Chat')),
             body: Center(
@@ -836,6 +882,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// The page: top bar, messages, emoji list and text box.
   Widget _buildChat(_ChatData data) {
     return FutureBuilder<Student?>(
       future: data.otherProfile,
@@ -847,16 +894,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ? 'Student unavailable'
                 : 'Loading student...');
 
+        // The whole page
         return Scaffold(
+          // Top bar with photo, name, call, schedule and menu
           appBar: AppBar(
             backgroundColor: AppColors.surface,
             elevation: 0,
+            // Back arrow
             leading: IconButton(
               tooltip: 'Back',
               icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
               onPressed: () => Navigator.pop(context),
             ),
             titleSpacing: 0,
+            // Photo and name; tapping them opens the profile
             title: InkWell(
               onTap: student == null
                   ? null
@@ -868,6 +919,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   const SizedBox(height: 48),
+                  // Photo of the other student
                   UserAvatar(
                     name: partnerName,
                     image: student?.image,
@@ -878,6 +930,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Name
                         Text(
                           partnerName,
                           maxLines: 1,
@@ -890,6 +943,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           ),
                         ),
                         if (_presence case final presence?)
+                          // "online" or "last seen ..."
                           Text(
                             Presence.isOnline(presence)
                                 ? 'online'
@@ -911,6 +965,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             actions: student == null
                 ? null
                 : [
+                    // Call button: choose voice or video
                     IconButton(
                       key: const ValueKey('chatCallButton'),
                       tooltip: 'Call $partnerName',
@@ -920,6 +975,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ),
                       onPressed: () => _call(data, student),
                     ),
+                    // Calendar button: plan a session
                     IconButton(
                       tooltip: 'Schedule session',
                       icon: Icon(
@@ -932,6 +988,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         arguments: data.conversation.requestId,
                       ),
                     ),
+                    // Three-dot menu: Rate, Report and Block
                     PopupMenuButton<String>(
                       key: const ValueKey('chatMoreMenu'),
                       tooltip: 'More options',
@@ -958,6 +1015,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           data.conversation.requestId,
                         );
                         return [
+                          // "Rate ..." or the rating already given
                           PopupMenuItem(
                             key: const ValueKey('chatRateMenuItem'),
                             value: 'rate',
@@ -975,6 +1033,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
+                          // "Report"
                           const PopupMenuItem(
                             value: 'report',
                             child: ListTile(
@@ -982,6 +1041,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               title: Text('Report'),
                             ),
                           ),
+                          // "Block"
                           const PopupMenuItem(
                             value: 'block',
                             child: ListTile(
@@ -994,9 +1054,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ),
                   ],
           ),
+          // Messages on top, text box at the bottom
           body: Column(
             children: [
               Expanded(
+                // Background drawings with the messages on top
                 child: ChatBackground(
                   child: _buildMessageList(data, partnerName, student),
                 ),
@@ -1018,6 +1080,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     peerImage: student.image,
   );
 
+  /// The list of messages, newest at the bottom.
   Widget _buildMessageList(
     _ChatData data,
     String partnerName,
@@ -1043,6 +1106,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
 
     final readAt = _conversation?.readAt[data.otherUid];
+    // The list, with the "go to latest" button on top
     return Stack(
       children: [
         ListView.builder(
@@ -1050,9 +1114,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           // Starts at the newest message without having to scroll there.
           reverse: true,
           padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
-          itemCount: messages.length + (_hasOlder ? 1 : 0),
+          itemCount: messages.length + (_canLoadOlder ? 1 : 0),
           itemBuilder: (context, index) {
             if (index == messages.length) {
+              // Loading circle at the top while older messages load
               return const Padding(
                 padding: EdgeInsets.all(12),
                 child: Center(
@@ -1078,12 +1143,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   previous.createdAt.toLocal(),
                   message.createdAt.toLocal(),
                 );
-            final isRead = readAt != null && !message.createdAt.isAfter(readAt);
+            final status = _queue.contains(message)
+                ? MessageStatus.sending
+                : _delivery.statusOf(sentAt: message.createdAt, readAt: readAt);
+            // One message bubble
             final bubble = MessageBubble(
               message: message,
               isMine: isMine,
-              isRead: isRead,
-              isSending: _queue.contains(message),
+              status: status,
               partnerName: partnerName,
               media: _media,
               startsGroup: newDay || previous.senderUid != message.senderUid,
@@ -1094,14 +1161,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               key: ValueKey('chat-message-$side-${message.id}'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // "Today", "Yesterday" or the date
                 if (newDay) DayChip(message.createdAt),
                 if (message.call != null)
                   bubble
                 else
+                  // Slide to reply; hold for more options
                   SwipeToReply(
                     onReply: () => _startReply(message),
                     child: GestureDetector(
-                      onLongPress: () => _showOptions(message, isRead: isRead),
+                      onLongPress: () => _showOptions(message, status),
                       child: bubble,
                     ),
                   ),
@@ -1110,6 +1179,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           },
         ),
         if (_farFromLatest)
+          // Round arrow button, shown after scrolling up
           Positioned(
             right: 12,
             bottom: 12,
@@ -1143,20 +1213,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showOptions(
-    ConversationMessage message, {
-    required bool isRead,
-  }) async {
+    ConversationMessage message,
+    MessageStatus status,
+  ) async {
     final attachment = message.attachment;
     final isMine = message.senderUid == _service.currentUserUid;
     unawaited(HapticFeedback.selectionClick());
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (sheet) {
+        /// One row of the menu: icon and title.
         Widget option(String value, IconData icon, String title) => ListTile(
           leading: Icon(icon, color: AppColors.primary),
           title: Text(title),
           onTap: () => Navigator.pop(sheet, value),
         );
+        // Menu shown when a message is held
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1166,6 +1238,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 option('copy', Icons.copy_rounded, 'Copy text'),
               if (attachment != null)
                 option('open', Icons.download_rounded, 'Open or save'),
+              // When it was sent and whether it was delivered or read
               ListTile(
                 leading: Icon(
                   Icons.info_outline_rounded,
@@ -1176,7 +1249,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   '${clockTime(message.createdAt)}',
                 ),
                 subtitle: isMine
-                    ? Text(isRead ? 'Read' : 'Not read yet')
+                    ? Text(switch (status) {
+                        MessageStatus.read => 'Read',
+                        MessageStatus.delivered => 'Delivered, not read yet',
+                        _ => 'Not read yet',
+                      })
                     : null,
               ),
             ],
@@ -1208,12 +1285,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// The emoji list below the text box.
   Widget _buildEmoji() => SizedBox(
     height: 270,
     child: FutureBuilder<void>(
       future: _emojiLoaded ??= emoji.loadLibrary(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          // The list could not be downloaded
           return Center(
             child: TextButton(
               onPressed: () => setState(() => _emojiLoaded = null),
@@ -1232,12 +1311,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ),
   );
 
+  /// Everything at the bottom: errors, reply, text box and send button.
   Widget _buildComposer(String requestId, String partnerName) {
     final hasText = _textController.text.trim().isNotEmpty;
     // One attachment at a time.
     final canAttach = _outgoing == null;
     final recording = _recordingSince != null;
     final reply = _replyTo;
+    // Background of the bottom area
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
       color: AppColors.background,
@@ -1247,6 +1328,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_sendFailure != null)
+              // Notice when a message was not sent
               Padding(
                 padding: const EdgeInsets.only(left: 12, right: 4, bottom: 8),
                 child: Row(
@@ -1264,11 +1346,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    // "Retry" button
                     TextButton(
                       key: const ValueKey('chatRetrySendButton'),
                       onPressed: () => _sendQueue(requestId),
                       child: const Text('Retry'),
                     ),
+                    // "Delete" button
                     TextButton(
                       onPressed: _discardUnsent,
                       child: const Text('Delete'),
@@ -1278,6 +1362,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ),
             if (_outgoing != null) _buildOutgoingStatus(requestId),
             if (reply != null && !recording)
+              // The message being answered
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -1291,6 +1376,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         color: AppColors.surface,
                       ),
                     ),
+                    // "x" to stop answering
                     IconButton(
                       key: const ValueKey('cancelReplyButton'),
                       tooltip: 'Cancel reply',
@@ -1300,10 +1386,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+            // Text box on the left, round button on the right
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
+                  // Rounded box with the input, or the recording bar
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 48),
                     decoration: BoxDecoration(
@@ -1336,6 +1424,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     onPressed: () => _sendMessage(requestId),
                   )
                 else
+                  // Empty text box: microphone button
                   ChatMicButton(
                     key: const ValueKey('chatVoiceButton'),
                     enabled: canAttach,
@@ -1353,6 +1442,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The round teal button: Send.
   Widget _roundButton({
     required Key key,
     required String tooltip,
@@ -1371,6 +1461,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     icon: Icon(icon, size: 21),
   );
 
+  /// The text box with its emoji, attach and camera buttons.
   Widget _buildInput(
     String requestId, {
     required bool hasText,
@@ -1379,6 +1470,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }) => Row(
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
+      // Emoji button
       IconButton(
         key: const ValueKey('chatEmojiButton'),
         tooltip: _showEmoji ? 'Keyboard' : 'Emoji',
@@ -1389,6 +1481,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       ),
       Expanded(
+        // Text box
         child: TextField(
           key: const ValueKey('chatMessageInput'),
           controller: _textController,
@@ -1420,6 +1513,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           },
         ),
       ),
+      // Paper clip: photo, video or document
       IconButton(
         key: const ValueKey('chatAttachButton'),
         tooltip: 'Send a photo, video or document',
@@ -1428,6 +1522,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         icon: const Icon(Icons.attach_file_rounded),
       ),
       if (hasCamera && !hasText)
+        // Camera button, only on a phone and while nothing is typed
         IconButton(
           key: const ValueKey('chatCameraButton'),
           tooltip: 'Take a photo',

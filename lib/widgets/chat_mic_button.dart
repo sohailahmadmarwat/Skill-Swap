@@ -30,6 +30,7 @@ class ChatMicButton extends StatelessWidget {
     label: 'Record a voice message',
     onTap: enabled ? onTap : null,
     excludeSemantics: true,
+    // Tap, or hold and slide
     child: GestureDetector(
       onTap: enabled ? onTap : null,
       onLongPressStart: enabled ? (_) => onHold() : null,
@@ -37,9 +38,11 @@ class ChatMicButton extends StatelessWidget {
           onSlide(details.localOffsetFromOrigin.dx),
       onLongPressEnd: (_) => onRelease(),
       onLongPressCancel: onRelease,
+      // Grows a little while held
       child: AnimatedScale(
         scale: holding ? 1.35 : 1,
         duration: const Duration(milliseconds: 120),
+        // Round teal background
         child: Container(
           width: 48,
           height: 48,
@@ -47,9 +50,10 @@ class ChatMicButton extends StatelessWidget {
             color: enabled ? AppColors.primary : AppColors.border,
             shape: BoxShape.circle,
           ),
+          // Microphone icon
           child: Icon(
             Icons.mic_rounded,
-            color: AppColors.textPrimary,
+            color: enabled ? AppColors.onPrimary : AppColors.textPrimary,
             size: 23,
           ),
         ),

@@ -28,6 +28,7 @@ Color _accent() => AppColors.accent;
 Color _primary() => AppColors.textPrimary;
 Color _error() => AppColors.error;
 
+/// A small rounded label with the icon and word of a status.
 class StatusBadge extends StatelessWidget {
   const StatusBadge(this.status, {super.key, this.labelOverride});
 
@@ -40,6 +41,7 @@ class StatusBadge extends StatelessWidget {
     return Semantics(
       label: 'Status: $label',
       excludeSemantics: true,
+      // Rounded background in a light tint of the status colour
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
@@ -47,6 +49,7 @@ class StatusBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: status.color.withValues(alpha: 0.5)),
         ),
+        // Icon and word
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -94,6 +94,8 @@ const termsSections = <LegalSection>[
   (title: 'Contact', body: 'Questions about these terms: $supportEmail'),
 ];
 
+/// Shows the Privacy Policy or the Terms of Use. The text is in the lists
+/// above.
 class LegalScreen extends StatelessWidget {
   const LegalScreen.privacy({super.key})
     : title = 'Privacy Policy',
@@ -107,8 +109,10 @@ class LegalScreen extends StatelessWidget {
   final List<LegalSection> sections;
 
   @override
+  // The whole page
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
+    // Top bar with the title
     appBar: AppBar(
       title: Text(title),
       // Opened from a web link, there is no earlier screen to go back to.
@@ -118,6 +122,7 @@ class LegalScreen extends StatelessWidget {
               onPressed: () => Navigator.pushReplacementNamed(context, '/'),
             ),
     ),
+    // The sections, one below the other
     body: ListView(
       padding: const EdgeInsets.fromLTRB(
         PageFrame.margin,
@@ -126,12 +131,14 @@ class LegalScreen extends StatelessWidget {
         32,
       ),
       children: [
+        // Date of the last change
         Text(
           'Last updated $legalUpdated',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
         for (final section in sections) ...[
           const SizedBox(height: 20),
+          // Section heading
           Semantics(
             header: true,
             child: Text(
@@ -144,6 +151,7 @@ class LegalScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
+          // Section text; it can be selected and copied
           SelectableText(
             section.body,
             style: TextStyle(

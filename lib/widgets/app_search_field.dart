@@ -24,6 +24,7 @@ class AppSearchField extends StatelessWidget {
   final Widget? suffixIcon;
 
   @override
+  // The search box with a magnifier in front
   Widget build(BuildContext context) => TextField(
     key: fieldKey,
     controller: controller,

@@ -35,6 +35,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
     builder: (context, snapshot) {
       final done = snapshot.connectionState == ConnectionState.done;
       if (done && !snapshot.hasError) return widget.child;
+      // A small app of its own, because the real one is not ready yet
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
@@ -45,6 +46,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
             backgroundColor: AppColors.background,
             body: Center(
               child: !done
+                  // Loading circle
                   ? CircularProgressIndicator(
                       color: AppColors.accent,
                       semanticsLabel: 'Starting SkillSwap',
@@ -54,12 +56,14 @@ class _AppBootstrapState extends State<AppBootstrap> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          // What went wrong
                           const Text(
                             'SkillSwap could not start. Check your internet '
                             'connection, then try again.',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
+                          // "Try again" button
                           ElevatedButton(
                             onPressed: _retry,
                             child: const Text('Try again'),

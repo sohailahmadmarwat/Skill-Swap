@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skill_swap/models/conversation.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/models/swap_request.dart';
-import 'package:skill_swap/screens/schedule_screen.dart';
 import 'package:skill_swap/screens/swap_requests_screen.dart';
 import 'package:skill_swap/services/cloud_firestore_services.dart';
 import 'package:skill_swap/widgets/app_drawer.dart';
@@ -594,54 +593,38 @@ void main() {
     expect(find.text('Chat route accepted-request'), findsNothing);
   });
 
-  testWidgets('My Requests drawer item opens request management', (
+  testWidgets('the drawer does not repeat what Home already offers', (
     tester,
   ) async {
-    final service = createService();
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          appBar: AppBar(),
-          drawer: const AppDrawer(currentRoute: '/none'),
-          body: const Center(child: Text('Home')),
-        ),
-        routes: {
-          '/swap-requests': (_) =>
-              SwapRequestsScreen(firestoreService: service),
-        },
-      ),
+      const MaterialApp(home: Scaffold(body: AppDrawer())),
     );
-
-    await tester.tap(find.byIcon(Icons.menu));
     await pumpUi(tester);
-    await tester.tap(find.text('My Requests'));
-    await pumpUi(tester);
-
-    expect(find.text('Incoming'), findsOneWidget);
-    expect(find.text('Outgoing'), findsOneWidget);
-  });
-
-  testWidgets('Sessions drawer item opens the scheduling inbox', (
-    tester,
-  ) async {
-    final service = createService();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          appBar: AppBar(),
-          drawer: const AppDrawer(currentRoute: '/none'),
-          body: const Center(child: Text('Home')),
-        ),
-        routes: {'/schedule': (_) => ScheduleScreen(firestoreService: service)},
-      ),
-    );
-
-    await tester.tap(find.byIcon(Icons.menu));
-    await pumpUi(tester);
-    await tester.tap(find.text('Sessions'));
-    await pumpUi(tester);
-
-    expect(find.text('My Sessions'), findsOneWidget);
+    for (final gone in [
+      'Find Matches',
+      'My Profile',
+      'My Requests',
+      'Messages',
+      'Sessions',
+      'Edit Profile & Skills',
+    ]) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    for (final kept in [
+      'Home',
+      'Favorites',
+      'Ratings',
+      'Settings',
+      'Account & Privacy',
+      'How SkillSwap Works',
+      'Help & Support',
+      'Log Out',
+    ]) {
+      expect(find.text(kept), findsOneWidget, reason: kept);
+    }
   });
 
   testWidgets('a sent request can be withdrawn after confirming', (

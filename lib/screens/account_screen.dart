@@ -97,6 +97,7 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
+  /// A section heading, for example "Blocked students".
   Widget _heading(String text) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
     child: Semantics(
@@ -112,6 +113,7 @@ class _AccountScreenState extends State<AccountScreen> {
     ),
   );
 
+  /// A row that opens a legal page.
   Widget _legalRow(String title, String route, IconData icon) => ListTile(
     leading: Icon(icon, color: AppColors.primary),
     title: Text(title, style: TextStyle(color: AppColors.textPrimary)),
@@ -119,6 +121,7 @@ class _AccountScreenState extends State<AccountScreen> {
     onTap: () => Navigator.pushNamed(context, route),
   );
 
+  /// One blocked student with an "Unblock" button.
   Widget _blockedRow(String uid) => FutureBuilder<Student?>(
     future: _profiles.putIfAbsent(uid, () => _firestore.getPublicProfile(uid)),
     builder: (context, snapshot) {
@@ -132,12 +135,15 @@ class _AccountScreenState extends State<AccountScreen> {
             wants: '',
             rating: 0,
           );
+      // The row
       return ListTile(
         leading: Icon(Icons.block_rounded, color: AppColors.error),
+        // Name
         title: Text(
           student.name,
           style: TextStyle(color: AppColors.textPrimary),
         ),
+        // "Unblock" button
         trailing: TextButton(
           key: ValueKey('unblock-$uid'),
           onPressed: () => SafetyActions.unblock(this.context, student),
@@ -147,14 +153,17 @@ class _AccountScreenState extends State<AccountScreen> {
     },
   );
 
+  /// Draws the page. Going back is blocked while the account is deleted.
   @override
   Widget build(BuildContext context) {
     final blocked = _prefs.blockedUids;
     return PopScope(
       canPop: !_deleting,
       child: Scaffold(
+        // Top bar
         appBar: AppBar(title: const Text('Account & Privacy')),
         body: _deleting
+            // While deleting: loading circle and text
             ? Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -171,6 +180,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                   children: [
                     _heading('Notifications'),
+                    // Switch: notifications on this device
                     SwitchListTile(
                       key: const ValueKey('notificationsSwitch'),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -185,6 +195,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           ? (on) => setNotifications(context, enabled: on)
                           : null,
                     ),
+                    // Switch: session reminders
                     SwitchListTile(
                       key: const ValueKey('remindersSwitch'),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -213,6 +224,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     if (blocked.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
+                        // Text when nobody is blocked
                         child: Text(
                           'You have not blocked anyone.',
                           style: TextStyle(color: AppColors.textSecondary),
@@ -223,6 +235,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     _heading('Delete account'),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
+                      // What deleting the account removes
                       child: Text(
                         'Permanently removes your sign-in, profile and photos, '
                         'and closes your pending requests and upcoming '
@@ -234,6 +247,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    // "Delete account" button
                     OutlinedButton.icon(
                       key: const ValueKey('deleteAccountButton'),
                       style: OutlinedButton.styleFrom(
@@ -281,8 +295,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     Navigator.pop(context, _password.text);
   }
 
+  /// The pop-up: warning, password and two buttons.
   @override
   Widget build(BuildContext context) => AlertDialog(
+    // Warning icon
     icon: Icon(
       Icons.warning_amber_rounded,
       color: AppColors.error,
@@ -294,6 +310,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Warning text
           Text(
             widget.usesPassword
                 ? 'This cannot be undone. Enter your password to confirm.'
@@ -302,6 +319,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           ),
           if (widget.usesPassword) ...[
             const SizedBox(height: 14),
+            // Password, only for email accounts
             TextField(
               key: const ValueKey('deleteAccountPassword'),
               controller: _password,
@@ -318,10 +336,12 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       ),
     ),
     actions: [
+      // "Keep account" closes the pop-up
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Keep account'),
       ),
+      // "Delete account" confirms
       ElevatedButton(
         key: const ValueKey('confirmDeleteAccount'),
         style: ElevatedButton.styleFrom(

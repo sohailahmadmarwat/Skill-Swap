@@ -12,6 +12,7 @@ import '../theme/colors.dart';
 import '../widgets/page_frame.dart';
 import '../widgets/user_avatar.dart';
 
+/// What is being rated: a finished session or an accepted swap.
 class RatingScreenArgs {
   const RatingScreenArgs({this.session, this.swapRequest, this.peer})
     : assert(
@@ -26,6 +27,7 @@ class RatingScreenArgs {
   bool get isSwap => session == null && swapRequest != null;
 }
 
+/// Ratings: a list of partners to rate, or the form for one partner.
 class RatingScreen extends StatefulWidget {
   const RatingScreen({super.key, this.args, this.firestoreService});
 
@@ -273,10 +275,13 @@ class _RatingScreenState extends State<RatingScreen> {
         : args.isSwap
         ? 'Rate Your Swap'
         : 'Rate Your Session';
+    // The whole page
     return Scaffold(
+      // Top bar
       appBar: AppBar(
         elevation: 0,
         title: Text(title),
+        // Back arrow
         leading: IconButton(
           tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
@@ -291,6 +296,7 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
+  /// The list opened from the menu: first to rate, then already rated.
   Widget _buildRatingsHub() {
     return ListenableBuilder(
       listenable: AppActivity.instance,
@@ -319,6 +325,7 @@ class _RatingScreenState extends State<RatingScreen> {
               _HubEntry.session(session, rating: rating),
         ];
 
+        // The two groups below each other
         return ListView(
           padding: const EdgeInsets.fromLTRB(
             PageFrame.margin,
@@ -327,11 +334,13 @@ class _RatingScreenState extends State<RatingScreen> {
             28,
           ),
           children: [
+            // Group 1: not rated yet
             if (pendingItems.isNotEmpty) ...[
               _hubSectionTitle('Ready to Rate (${pendingItems.length})'),
               for (final entry in pendingItems) _buildHubCard(entry),
               const SizedBox(height: 16),
             ],
+            // Group 2: already rated
             if (ratedItems.isNotEmpty) ...[
               _hubSectionTitle('Submitted Ratings (${ratedItems.length})'),
               for (final entry in ratedItems) _buildHubCard(entry),
@@ -342,6 +351,7 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
+  /// Heading of a group.
   Widget _hubSectionTitle(String title) => Padding(
     padding: const EdgeInsets.fromLTRB(2, 6, 2, 10),
     child: Semantics(
@@ -357,6 +367,7 @@ class _RatingScreenState extends State<RatingScreen> {
     ),
   );
 
+  /// One partner in the list: photo, name, details and Rate or the stars given.
   Widget _buildHubCard(_HubEntry entry) {
     final myUid = AppActivity.instance.uid ?? UserSession.userId;
     final otherUid = entry.otherUid(myUid);
@@ -377,6 +388,7 @@ class _RatingScreenState extends State<RatingScreen> {
           swapRequest: entry.swapRequest,
           peer: peer,
         );
+        // Card of one partner
         return Container(
           key: ValueKey('ratingHubItem-${entry.keyId}'),
           margin: const EdgeInsets.only(bottom: 12),
@@ -384,12 +396,14 @@ class _RatingScreenState extends State<RatingScreen> {
           decoration: AppColors.card(radius: 18),
           child: Row(
             children: [
+              // Profile photo
               UserAvatar(name: name, image: peer?.image, radius: 22),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Name
                     Text(
                       name,
                       maxLines: 1,
@@ -401,6 +415,7 @@ class _RatingScreenState extends State<RatingScreen> {
                       ),
                     ),
                     const SizedBox(height: 3),
+                    // Session date, or the two skills
                     Text(
                       kindLabel,
                       style: TextStyle(
@@ -410,6 +425,7 @@ class _RatingScreenState extends State<RatingScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
+                    // "Completed session" or "Accepted swap"
                     Text(
                       subtitle,
                       maxLines: 2,
@@ -424,6 +440,7 @@ class _RatingScreenState extends State<RatingScreen> {
               ),
               const SizedBox(width: 10),
               if (rating != null)
+                // Already rated: shows the stars and opens the rating
                 OutlinedButton.icon(
                   key: ValueKey('ratingHubView-${entry.keyId}'),
                   onPressed: () => _openTarget(args),
@@ -435,6 +452,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   label: Text('${rating.rating}/5'),
                 )
               else
+                // "Rate" button
                 ElevatedButton.icon(
                   key: ValueKey('ratingHubRate-${entry.keyId}'),
                   onPressed: () => _openTarget(args),
@@ -448,10 +466,12 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
+  /// Shown when there is nobody to rate yet.
   Widget _buildNoSessionState() {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(PageFrame.margin),
+        // Card in the middle
         child: Container(
           constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
           padding: const EdgeInsets.all(24),
@@ -459,12 +479,14 @@ class _RatingScreenState extends State<RatingScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Star icon
               Icon(
                 Icons.star_outline_rounded,
                 color: AppColors.accent,
                 size: 48,
               ),
               const SizedBox(height: 14),
+              // Heading
               Text(
                 'Rate After a Completed Session',
                 textAlign: TextAlign.center,
@@ -475,6 +497,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
               ),
               const SizedBox(height: 8),
+              // Explanation
               Text(
                 'Once a swap request is accepted or a learning session finishes, you can leave a 1–5 star rating and feedback for your partner here.',
                 textAlign: TextAlign.center,
@@ -487,6 +510,7 @@ class _RatingScreenState extends State<RatingScreen> {
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
+                // "Go to My Sessions" button
                 child: ElevatedButton.icon(
                   key: const ValueKey('ratingGoToSessionsButton'),
                   onPressed: () =>
@@ -503,6 +527,7 @@ class _RatingScreenState extends State<RatingScreen> {
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
+                // "View My Requests" button
                 child: OutlinedButton.icon(
                   key: const ValueKey('ratingGoToRequestsButton'),
                   onPressed: () =>
@@ -518,6 +543,7 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
+  /// The form: two photos, five stars, a comment and Submit.
   Widget _buildRatingBody(RatingScreenArgs args) {
     final session = args.session;
     final swapRequest = args.swapRequest;
@@ -540,6 +566,7 @@ class _RatingScreenState extends State<RatingScreen> {
         ? 'This session has not finished yet. Come back after the session ends to submit your rating.'
         : 'You can rate your partner once this swap request has been accepted.';
 
+    // Scrolls when the keyboard is open
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(
         horizontal: PageFrame.margin,
@@ -552,6 +579,7 @@ class _RatingScreenState extends State<RatingScreen> {
             children: [
               Icon(Icons.star_half_rounded, color: AppColors.accent, size: 72),
               const SizedBox(height: 16),
+              // Heading
               Text(
                 heading,
                 textAlign: TextAlign.center,
@@ -562,6 +590,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
               ),
               const SizedBox(height: 6),
+              // Session date, or the two skills
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
@@ -571,18 +600,21 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              // You, the swap icon and your partner
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Flexible(
                     child: Column(
                       children: [
+                        // Your photo
                         UserAvatar(
                           name: UserSession.currentUser.name,
                           image: UserSession.currentUser.image,
                           radius: 28,
                         ),
                         const SizedBox(height: 6),
+                        // Your name
                         Text(
                           UserSession.currentUser.name,
                           maxLines: 1,
@@ -598,6 +630,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
+                    // Round swap icon
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
@@ -614,12 +647,14 @@ class _RatingScreenState extends State<RatingScreen> {
                   Flexible(
                     child: Column(
                       children: [
+                        // Your partner's photo
                         UserAvatar(
                           name: peerName,
                           image: _peer?.image,
                           radius: 28,
                         ),
                         const SizedBox(height: 6),
+                        // Your partner's name
                         Text(
                           peerName,
                           maxLines: 1,
@@ -637,6 +672,7 @@ class _RatingScreenState extends State<RatingScreen> {
               ),
               const SizedBox(height: 24),
               if (!isEligible && !alreadyRated) ...[
+                // Notice when rating is not possible yet
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
@@ -650,6 +686,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
                 const SizedBox(height: 20),
               ],
+              // The five stars
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(5, (index) {
@@ -657,6 +694,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   final isFilled = starNumber <= _rating;
                   final label =
                       '$starNumber ${starNumber == 1 ? 'star' : 'stars'}';
+                  // One star; also readable by screen readers
                   return Semantics(
                     button: true,
                     selected: starNumber == _rating,
@@ -665,8 +703,10 @@ class _RatingScreenState extends State<RatingScreen> {
                     onTap: canEdit
                         ? () => setState(() => _rating = starNumber)
                         : null,
+                    // Shows "3 stars" when held or pointed at
                     child: Tooltip(
                       message: label,
+                      // Makes the star tappable
                       child: InkResponse(
                         key: ValueKey('ratingStar-$starNumber'),
                         onTap: canEdit
@@ -676,6 +716,7 @@ class _RatingScreenState extends State<RatingScreen> {
                         child: SizedBox(
                           width: 48,
                           height: 48,
+                          // Filled when chosen, outlined otherwise
                           child: Icon(
                             isFilled
                                 ? Icons.star_rounded
@@ -692,6 +733,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 }),
               ),
               const SizedBox(height: 10),
+              // The rating in words, for example "Great"
               Text(
                 alreadyRated
                     ? 'You rated this ${args.isSwap ? 'swap' : 'session'} $_rating/5 — ${_getRatingFeedbackText()}'
@@ -705,6 +747,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              // Box around the comment field
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -712,6 +755,7 @@ class _RatingScreenState extends State<RatingScreen> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: AppColors.border),
                 ),
+                // Comment field (optional)
                 child: TextField(
                   key: const ValueKey('ratingCommentInput'),
                   controller: _feedbackController,
@@ -737,6 +781,7 @@ class _RatingScreenState extends State<RatingScreen> {
               ),
               if (_errorMessage != null) ...[
                 const SizedBox(height: 12),
+                // What went wrong
                 Text(
                   _errorMessage!,
                   key: const ValueKey('ratingErrorMessage'),
@@ -746,6 +791,7 @@ class _RatingScreenState extends State<RatingScreen> {
               ],
               const SizedBox(height: 24),
               if (alreadyRated)
+                // Banner after the rating was sent
                 Container(
                   key: const ValueKey('alreadyRatedBanner'),
                   width: double.infinity,
@@ -778,6 +824,7 @@ class _RatingScreenState extends State<RatingScreen> {
                     color: canEdit ? AppColors.primary : AppColors.border,
                     borderRadius: BorderRadius.circular(14),
                   ),
+                  // "Submit Rating" button
                   child: ElevatedButton(
                     key: const ValueKey('submitRatingButton'),
                     style: ElevatedButton.styleFrom(
@@ -788,6 +835,7 @@ class _RatingScreenState extends State<RatingScreen> {
                       ),
                     ),
                     onPressed: canEdit ? _submitRating : null,
+                    // Spinner while sending, otherwise the button text
                     child: _isSubmitting
                         ? SizedBox(
                             width: 22,
@@ -820,6 +868,7 @@ class _RatingScreenState extends State<RatingScreen> {
   }
 }
 
+/// One entry of the list: a session or a swap, and the rating if there is one.
 class _HubEntry {
   const _HubEntry.swap(SwapRequest request, {this.rating})
     : swapRequest = request,

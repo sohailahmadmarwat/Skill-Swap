@@ -16,10 +16,12 @@ void showHowItWorks(BuildContext context) {
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          // Title, three steps and the buttons below each other
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Icon, title and close button
               Row(
                 children: [
                   Icon(
@@ -29,6 +31,7 @@ void showHowItWorks(BuildContext context) {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
+                    // Title
                     child: Text(
                       'How SkillSwap Works',
                       style: TextStyle(
@@ -38,6 +41,7 @@ void showHowItWorks(BuildContext context) {
                       ),
                     ),
                   ),
+                  // Close button
                   IconButton(
                     tooltip: 'Close guide',
                     onPressed: () => Navigator.pop(sheetContext),
@@ -49,6 +53,7 @@ void showHowItWorks(BuildContext context) {
                 ],
               ),
               const SizedBox(height: 6),
+              // Line below the title
               Text(
                 'Exchange knowledge in 3 simple steps — no money needed:',
                 style: TextStyle(
@@ -57,6 +62,7 @@ void showHowItWorks(BuildContext context) {
                 ),
               ),
               const SizedBox(height: 16),
+              // Step 1
               _buildGuideStep(
                 number: '1',
                 title: 'Add your skills',
@@ -65,6 +71,7 @@ void showHowItWorks(BuildContext context) {
                 color: AppColors.accent,
               ),
               const SizedBox(height: 12),
+              // Step 2
               _buildGuideStep(
                 number: '2',
                 title: 'Find a match & send a request',
@@ -73,6 +80,7 @@ void showHowItWorks(BuildContext context) {
                 color: AppColors.accent,
               ),
               const SizedBox(height: 12),
+              // Step 3
               _buildGuideStep(
                 number: '3',
                 title: 'Accept, chat, schedule & rate',
@@ -83,6 +91,7 @@ void showHowItWorks(BuildContext context) {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
+                // "Read FAQs & safety tips" button
                 child: TextButton.icon(
                   key: const ValueKey('homeFaqButton'),
                   onPressed: () {
@@ -94,9 +103,11 @@ void showHowItWorks(BuildContext context) {
                 ),
               ),
               const SizedBox(height: 20),
+              // The two buttons at the bottom
               Row(
                 children: [
                   Expanded(
+                    // "My Skills" button
                     child: OutlinedButton.icon(
                       onPressed: () {
                         Navigator.pop(sheetContext);
@@ -108,6 +119,7 @@ void showHowItWorks(BuildContext context) {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
+                    // "Find Matches" button
                     child: ElevatedButton.icon(
                       onPressed: () {
                         Navigator.pop(sheetContext);
@@ -136,6 +148,7 @@ Widget _buildGuideStep({
   return Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      // Round number of the step
       Container(
         width: 30,
         height: 30,
@@ -159,6 +172,7 @@ Widget _buildGuideStep({
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Title of the step
             Text(
               title,
               style: TextStyle(
@@ -168,6 +182,7 @@ Widget _buildGuideStep({
               ),
             ),
             const SizedBox(height: 3),
+            // Explanation of the step
             Text(
               description,
               style: TextStyle(

@@ -12,6 +12,7 @@ import '../widgets/app_bottom_nav.dart';
 import '../widgets/app_search_field.dart';
 import '../widgets/student_card.dart';
 
+/// Search students by name, skill or category.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -321,8 +322,10 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final filtered = _filteredStudents;
 
+    // The whole page
     return Scaffold(
       body: SafeArea(
+        // Pull down to load the students again
         child: RefreshIndicator(
           onRefresh: _refreshProfiles,
           child: SingleChildScrollView(
@@ -334,6 +337,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 SizedBox(height: _query.isEmpty ? 12 : 16),
                 // While searching, the results come straight after the search bar.
                 if (_query.isEmpty) ...[
+                  // Heading, hidden while searching
                   Text(
                     'Explore Students & Skills',
                     style: TextStyle(
@@ -343,6 +347,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                   const SizedBox(height: 4),
+                  // Line below the heading
                   Text(
                     'Find someone by name, skill or category.',
                     style: TextStyle(
@@ -353,6 +358,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   const SizedBox(height: 16),
                 ],
 
+                // Search box
                 AppSearchField(
                   fieldKey: const ValueKey('student-search-input'),
                   controller: _searchController,
@@ -371,6 +377,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       ? Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            // "Save this filter" button
                             IconButton(
                               key: const ValueKey('saveFilterButton'),
                               tooltip: 'Save this filter',
@@ -380,6 +387,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               ),
                               onPressed: _saveCurrentFilter,
                             ),
+                            // "Clear" button
                             IconButton(
                               tooltip: 'Clear search and filters',
                               icon: Icon(
@@ -398,6 +406,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 // check icon + bold text, not colour alone)
                 SizedBox(
                   height: 48,
+                  // Scrolls sideways
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: _categories.length,
@@ -407,6 +416,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       final cat = _categories[index];
                       final isSelected = _selectedCategory == cat;
                       void select() => setState(() => _selectedCategory = cat);
+                      // One category pill
                       return Semantics(
                         button: true,
                         onTap: select,
@@ -416,6 +426,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         child: InkWell(
                           borderRadius: BorderRadius.circular(24),
                           onTap: select,
+                          // Teal when chosen
                           child: Container(
                             constraints: const BoxConstraints(minWidth: 48),
                             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -434,18 +445,20 @@ class _SearchScreenState extends State<SearchScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (isSelected) ...[
+                                  // Tick on the chosen category
                                   Icon(
                                     Icons.check_rounded,
-                                    color: AppColors.textPrimary,
+                                    color: AppColors.onPrimary,
                                     size: 16,
                                   ),
                                   const SizedBox(width: 4),
                                 ],
+                                // Name of the category
                                 Text(
                                   cat,
                                   style: TextStyle(
                                     color: isSelected
-                                        ? AppColors.textPrimary
+                                        ? AppColors.onPrimary
                                         : AppColors.textSecondary,
                                     fontWeight: isSelected
                                         ? FontWeight.bold
@@ -471,6 +484,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     runSpacing: 4,
                     children: [
                       for (final filter in _prefs.savedFilters)
+                        // One saved filter; the "x" removes it
                         InputChip(
                           key: ValueKey('savedFilter-${filter.encode()}'),
                           avatar: Icon(
@@ -495,6 +509,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 if (_query.isEmpty && _prefs.recentSearches.isNotEmpty) ...[
                   _sectionHeader(
                     'Recent searches',
+                    // "Clear" button
                     trailing: TextButton(
                       onPressed: _clearRecentSearches,
                       child: const Text('Clear'),
@@ -505,6 +520,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     runSpacing: 4,
                     children: [
                       for (final recent in _prefs.recentSearches)
+                        // One recent search; tapping it searches again
                         ActionChip(
                           key: ValueKey('recentSearch-$recent'),
                           avatar: Icon(
@@ -525,6 +541,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 if (_query.isEmpty) ...[
                   _sectionHeader('Suggested skills'),
                   if (_suggestedSkills.isEmpty)
+                    // Text when there are no suggestions
                     Text(
                       'Skill suggestions will appear here when profiles are available.',
                       style: TextStyle(
@@ -538,6 +555,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       runSpacing: 4,
                       children: _suggestedSkills
                           .map(
+                            // One suggested skill
                             (skill) => ActionChip(
                               avatar: Icon(
                                 Icons.lightbulb_outline_rounded,
@@ -570,6 +588,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   _buildEmptyState()
                 else if (filtered.isNotEmpty)
                   ...filtered.map(
+                    // One student card for each result
                     (student) => StudentCard(
                       key: ValueKey('search-result-${student.id}'),
                       student: student,
@@ -589,6 +608,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  /// Heading of a section, with an optional button on the right.
   Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
     child: Row(
@@ -596,6 +616,7 @@ class _SearchScreenState extends State<SearchScreen> {
         Expanded(
           child: Semantics(
             header: true,
+            // Heading text
             child: Text(
               title,
               style: TextStyle(
@@ -611,21 +632,25 @@ class _SearchScreenState extends State<SearchScreen> {
     ),
   );
 
+  /// Loading circle.
   Widget _buildLoadingNotice() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 36),
     child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
   );
 
+  /// Error text with a Retry button.
   Widget _buildErrorNotice() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 20),
     child: Column(
       children: [
+        // What went wrong
         Text(
           _loadError!,
           textAlign: TextAlign.center,
           style: TextStyle(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 12),
+        // "Retry" button
         OutlinedButton.icon(
           onPressed: _refreshProfiles,
           icon: const Icon(Icons.refresh_rounded),
@@ -635,6 +660,7 @@ class _SearchScreenState extends State<SearchScreen> {
     ),
   );
 
+  /// Shown when nothing was found.
   Widget _buildEmptyState() {
     final noProfiles = _otherStudents.isEmpty;
     final hasFilters = _hasActiveFilter;
@@ -642,12 +668,14 @@ class _SearchScreenState extends State<SearchScreen> {
       padding: const EdgeInsets.symmetric(vertical: 32),
       child: Column(
         children: [
+          // Icon
           Icon(
             Icons.search_off_rounded,
             color: AppColors.textSecondary,
             size: 48,
           ),
           const SizedBox(height: 12),
+          // Message
           Text(
             noProfiles
                 ? 'No other students have joined yet. Pull down to refresh.'
@@ -657,11 +685,13 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           if (hasFilters) ...[
             const SizedBox(height: 8),
+            // "Clear search and filters" button
             TextButton(
               onPressed: _clearFilters,
               child: const Text('Clear search and filters'),
             ),
           ],
+          // "Refresh profiles" button
           TextButton.icon(
             onPressed: _refreshProfiles,
             icon: const Icon(Icons.refresh_rounded),

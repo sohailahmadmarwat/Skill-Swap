@@ -428,10 +428,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The whole page
     return Scaffold(
+      // Top bar with back arrow and title
       appBar: AppBar(
         elevation: 0,
         centerTitle: true,
+        // Back arrow
         leading: IconButton(
           tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
@@ -439,9 +442,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ),
         title: const Text('Edit Profile'),
       ),
+      // Scrolls, so everything fits on a small phone
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(PageFrame.margin),
         child: Center(
+          // Keeps the page readable on a wide screen
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
             child: Column(
@@ -457,11 +462,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     alignment: Alignment.bottomRight,
                     child: Padding(
                       padding: const EdgeInsets.all(10),
+                      // "Change Cover" button
                       child: InkWell(
                         key: const ValueKey('editProfileChangeCoverButton'),
                         onTap: _isUploadingCover ? null : _changeCoverPhoto,
                         borderRadius: BorderRadius.circular(20),
                         child: TapArea(
+                          // Dark rounded background of the button
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -477,6 +484,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // Spinner while the photo is uploading
                                 if (_isUploadingCover)
                                   SizedBox(
                                     width: 14,
@@ -487,12 +495,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     ),
                                   )
                                 else
+                                  // Camera icon
                                   Icon(
                                     Icons.photo_camera_outlined,
                                     color: AppColors.primary,
                                     size: 14,
                                   ),
                                 const SizedBox(width: 6),
+                                // Button text
                                 Text(
                                   _isUploadingCover
                                       ? 'Uploading...'
@@ -528,6 +538,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         onTap: _isUploadingPhoto ? null : _changePhoto,
                         borderRadius: BorderRadius.circular(20),
                         child: TapArea(
+                          // Rounded background of the button
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
@@ -540,6 +551,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // Spinner while the photo is uploading
                                 if (_isUploadingPhoto)
                                   SizedBox(
                                     width: 14,
@@ -550,12 +562,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     ),
                                   )
                                 else
+                                  // Camera icon
                                   Icon(
                                     Icons.camera_alt_outlined,
                                     color: AppColors.onPrimary,
                                     size: 14,
                                   ),
                                 const SizedBox(width: 6),
+                                // Button text
                                 Text(
                                   _isUploadingPhoto
                                       ? 'Uploading...'
@@ -601,6 +615,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
                 const SizedBox(height: 20),
 
+                // Editor for the skills the student can teach
                 _buildSkillEditor(
                   key: const ValueKey('teachSkillEditor'),
                   title: 'Skills I Can Teach',
@@ -613,6 +628,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       _addSkillValue(_teachSkills, skill),
                 ),
                 const SizedBox(height: 14),
+                // Editor for the skills the student wants to learn
                 _buildSkillEditor(
                   key: const ValueKey('learnSkillEditor'),
                   title: 'Skills I Want to Learn',
@@ -646,13 +662,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         _isSaving || _isUploadingPhoto || _isUploadingCover
                         ? null
                         : _saveChanges,
+                    // Spinner while saving, otherwise the button text
                     child: _isSaving
                         ? SizedBox(
                             width: 22,
                             height: 22,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.textPrimary,
+                              color: AppColors.onPrimary,
                             ),
                           )
                         : Text(
@@ -660,7 +677,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
+                              color: AppColors.onPrimary,
                             ),
                           ),
                   ),
@@ -674,6 +691,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  /// One skill editor: title, chosen skills, suggestions and an input box. It
+  /// is used twice, for teaching and for learning.
   Widget _buildSkillEditor({
     Key? key,
     required String title,
@@ -692,6 +711,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         .take(5)
         .toList(growable: false);
 
+    // Card around the editor
     return Container(
       key: key,
       width: double.infinity,
@@ -700,9 +720,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Title and how many skills are used, for example 3/20
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              // Title
               Text(
                 title,
                 style: TextStyle(
@@ -711,6 +733,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              // Counter
               Text(
                 '${skills.length}/$_maxSkillsPerList',
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
@@ -718,12 +741,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ],
           ),
           const SizedBox(height: 4),
+          // Short explanation
           Text(
             subtitle,
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
           const SizedBox(height: 12),
           if (skills.isEmpty)
+            // Hint while the list is empty
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
@@ -731,6 +756,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 style: TextStyle(color: AppColors.accent, fontSize: 12.5),
               ),
             ),
+          // The chosen skills, each with a remove button
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -747,6 +773,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
+                      // Name of the skill
                       child: Text(
                         skill,
                         style: TextStyle(
@@ -756,6 +783,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         ),
                       ),
                     ),
+                    // "x" button that removes the skill
                     IconButton(
                       tooltip: 'Remove $skill',
                       constraints: const BoxConstraints(
@@ -776,6 +804,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
           if (availableSuggestions.isNotEmpty) ...[
             const SizedBox(height: 12),
+            // Suggestions heading
             Text(
               'Tap to quick-add:',
               style: TextStyle(
@@ -785,11 +814,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
             ),
             const SizedBox(height: 6),
+            // Suggested skills; one tap adds a skill
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: availableSuggestions
                   .map(
+                    // One suggestion
                     (skill) => ActionChip(
                       backgroundColor: AppColors.surface,
                       side: BorderSide(color: accent.withValues(alpha: 0.45)),
@@ -807,9 +838,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
           ],
           const SizedBox(height: 14),
+          // Input row: type a skill, then Add
           Row(
             children: [
               Expanded(
+                // Text box for a skill of your own
                 child: TextField(
                   controller: controller,
                   textInputAction: TextInputAction.done,
@@ -835,10 +868,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              // "Add" button
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
-                  foregroundColor: AppColors.textPrimary,
+                  // White on teal; on gold, the colour that contrasts with it.
+                  foregroundColor: accent == AppColors.accent
+                      ? AppColors.background
+                      : AppColors.onPrimary,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,

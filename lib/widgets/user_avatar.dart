@@ -7,6 +7,8 @@ import '../services/firebase_storage_service.dart';
 import '../theme/colors.dart';
 import 'network_photo.dart';
 
+/// The round profile photo. Without a photo it shows the first letter of the
+/// name.
 class UserAvatar extends StatefulWidget {
   final String name;
   final String? image;
@@ -62,11 +64,12 @@ class _UserAvatarState extends State<UserAvatar> {
     return clean.isNotEmpty ? clean[0].toUpperCase() : '?';
   }
 
+  /// The first letter, shown when there is no photo.
   Widget _initial(String initial) {
     return Text(
       initial,
       style: TextStyle(
-        color: AppColors.textPrimary,
+        color: AppColors.onPrimary,
         fontSize: widget.radius * 0.9,
         fontWeight: FontWeight.bold,
         letterSpacing: 0.5,
@@ -74,14 +77,17 @@ class _UserAvatarState extends State<UserAvatar> {
     );
   }
 
+  /// Picks how to show the photo: from storage, from the web or from the app.
   Widget _imageWidget(String? image, String initial) {
     if (image == null || image.isEmpty) return _initial(initial);
     if (image.startsWith('profile_photos/')) {
+      // Older photo in Firebase Storage
       return FutureBuilder<Uint8List?>(
         future: _storageImage,
         builder: (context, snapshot) {
           final bytes = snapshot.data;
           if (bytes == null) return _initial(initial);
+          // The photo, cut into a circle
           return ClipOval(
             child: Image.memory(
               bytes,
@@ -96,6 +102,7 @@ class _UserAvatarState extends State<UserAvatar> {
     }
 
     final size = widget.radius * 2;
+    // Photo from the web, or one that is part of the app
     return ClipOval(
       child: image.startsWith('http')
           ? NetworkPhoto(
@@ -114,16 +121,19 @@ class _UserAvatarState extends State<UserAvatar> {
     );
   }
 
+  /// Draws the circle and makes it tappable when [UserAvatar.onTap] is set.
   @override
   Widget build(BuildContext context) {
     final image = widget.image?.trim();
     final initial = _getFirstLetter(widget.name);
 
+    // Border around the photo
     final avatar = Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(color: AppColors.border, width: 1.2),
       ),
+      // The circle
       child: CircleAvatar(
         radius: widget.radius,
         backgroundColor: AppColors.primary,
@@ -151,6 +161,7 @@ class _UserAvatarState extends State<UserAvatar> {
         ),
       );
     }
+    // Not tappable: only described for screen readers
     return Semantics(
       image: true,
       label: description,

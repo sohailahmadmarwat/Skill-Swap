@@ -360,11 +360,13 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// The label above a text box, with a red star when it is required.
   Widget _buildFieldLabel(String label, {bool requiredField = false}) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 6),
       child: Row(
         children: [
+          // The label
           Text(
             label,
             style: TextStyle(
@@ -374,6 +376,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
           if (requiredField)
+            // Red star
             Text(
               ' *',
               style: TextStyle(
@@ -387,16 +390,20 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// Draws the page. The same page is Login or Sign Up, see [_isLogin].
   @override
   Widget build(BuildContext context) {
+    // The whole page
     return Scaffold(
       body: SafeArea(
+        // Scrolls when the keyboard is open
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(
             horizontal: PageFrame.margin,
             vertical: 20,
           ),
           child: Center(
+            // Keeps the form narrow on a wide screen
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
               child: Column(
@@ -413,6 +420,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Heading
                             Text(
                               _isLogin ? 'Welcome Back' : 'Create Account',
                               style: TextStyle(
@@ -423,6 +431,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 6),
+                            // Line below the heading; it differs for Login and
+                            // Sign Up
                             Text(
                               _isLogin
                                   ? 'Sign in with your email to exchange skills.'
@@ -437,6 +447,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(width: 14),
+                      // Round logo
                       Container(
                         width: 58,
                         height: 58,
@@ -462,6 +473,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: Row(
                       children: [
+                        // "Login" tab
                         Expanded(
                           child: Semantics(
                             button: true,
@@ -476,6 +488,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _nameError = null;
                                 });
                               },
+                              // Teal when selected
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
@@ -487,7 +500,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     'Login',
                                     style: TextStyle(
                                       color: _isLogin
-                                          ? AppColors.textPrimary
+                                          ? AppColors.onPrimary
                                           : AppColors.textSecondary,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15,
@@ -498,6 +511,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
+                        // "Sign Up" tab
                         Expanded(
                           child: Semantics(
                             button: true,
@@ -512,6 +526,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _nameError = null;
                                 });
                               },
+                              // Teal when selected
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
@@ -523,7 +538,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     'Sign Up',
                                     style: TextStyle(
                                       color: !_isLogin
-                                          ? AppColors.textPrimary
+                                          ? AppColors.onPrimary
                                           : AppColors.textSecondary,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15,
@@ -542,6 +557,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Extra Sign Up Fields
                   if (!_isLogin) ...[
                     _buildFieldLabel('Full Name', requiredField: true),
+                    // Full name, checked while signing up
                     TextField(
                       controller: _nameController,
                       textInputAction: TextInputAction.next,
@@ -562,6 +578,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     _buildFieldLabel('Department & Year (Optional)'),
+                    // Department and year (optional)
                     TextField(
                       controller: _deptController,
                       textInputAction: TextInputAction.next,
@@ -627,6 +644,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           : 'Use at least 6 characters so your account stays safe.',
                       prefixIcon: Icons.lock_outline,
                       errorText: _passwordError,
+                      // Eye button: show or hide the password
                       suffixIcon: IconButton(
                         tooltip: _obscurePassword
                             ? 'Show password'
@@ -655,6 +673,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? MainAxisAlignment.spaceBetween
                           : MainAxisAlignment.end,
                       children: [
+                        // "Keep me signed in", only on the website
                         if (kIsWeb)
                           Semantics(
                             checked: _rememberMe,
@@ -678,10 +697,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                         child: SizedBox(
                                           height: 24,
                                           width: 24,
+                                          // The tick box
                                           child: Checkbox(
                                             value: _rememberMe,
                                             activeColor: AppColors.primary,
-                                            checkColor: AppColors.textPrimary,
+                                            checkColor: AppColors.onPrimary,
                                             side: BorderSide(
                                               color: AppColors.textSecondary,
                                               width: 1.5,
@@ -696,6 +716,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
+                                    // Text next to the tick box
                                     Text(
                                       'Keep me signed in',
                                       style: TextStyle(
@@ -708,6 +729,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
+                        // "Forgot Password?" sends a reset email
                         TextButton(
                           key: const ValueKey('forgotPasswordButton'),
                           onPressed: _isSubmitting ? null : _sendPasswordReset,
@@ -729,6 +751,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     )
                   else
+                    // Sign Up: note about the verification email
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -740,6 +763,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       child: Row(
                         children: [
+                          // Icon
                           Icon(
                             Icons.verified_user_outlined,
                             color: AppColors.primary,
@@ -747,6 +771,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
+                            // Text of the note
                             child: Text(
                               'We will send a verification link to your email to keep SkillSwap safe.',
                               style: TextStyle(
@@ -776,13 +801,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       onPressed: _isSubmitting ? null : _submit,
+                      // Spinner while busy, otherwise the button text
                       child: _isSubmitting
                           ? SizedBox(
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2.2,
-                                color: AppColors.textPrimary,
+                                color: AppColors.onPrimary,
                               ),
                             )
                           : Text(
@@ -790,7 +816,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                color: AppColors.onPrimary,
                               ),
                             ),
                     ),
@@ -798,6 +824,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 22),
 
                   if (_authService.supportsGoogleSignIn) ...[
+                    // Line with "or continue quickly with" in the middle
                     Row(
                       children: [
                         Expanded(child: Divider(color: AppColors.border)),
@@ -826,6 +853,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   // Bottom Account Toggle Button
                   Center(
+                    // Switches between Login and Sign Up
                     child: TextButton(
                       onPressed: () {
                         setState(() {
@@ -835,6 +863,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           _nameError = null;
                         });
                       },
+                      // Normal text followed by a coloured part
                       child: RichText(
                         text: TextSpan(
                           text: _isLogin
@@ -858,6 +887,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
+                  // Terms and privacy links
                   Wrap(
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -869,10 +899,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           fontSize: 12.5,
                         ),
                       ),
+                      // "Terms of Use" link
                       TextButton(
                         onPressed: () => Navigator.pushNamed(context, '/terms'),
                         child: const Text('Terms of Use'),
                       ),
+                      // "Privacy Policy" link
                       TextButton(
                         onPressed: () =>
                             Navigator.pushNamed(context, '/privacy'),
@@ -898,6 +930,7 @@ class _LoginScreenState extends State<LoginScreen> {
     required VoidCallback? onTap,
     String? disabledMessage,
   }) {
+    // The button: white or dark box with an icon and text
     final button = Container(
       height: 50,
       decoration: BoxDecoration(
@@ -907,6 +940,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Material(
         color: Colors.transparent,
+        // Makes the button tappable
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
@@ -915,6 +949,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Icon(icon, color: iconColor, size: 24),
               const SizedBox(width: 8),
+              // Button text
               Text(
                 label,
                 style: TextStyle(
