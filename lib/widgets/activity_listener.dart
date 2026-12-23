@@ -267,9 +267,9 @@ class _ActivityListenerState extends State<ActivityListener> {
         ),
       )
       ..add(
-        service.watchNotificationsSeenAt().listen(
-          activity.updateSeenAt,
-          onError: (Object error) => debugPrint('Notifications seen: $error'),
+        service.watchAccountState().listen(
+          activity.updateAccountState,
+          onError: (Object error) => debugPrint('Account state: $error'),
         ),
       )
       ..add(

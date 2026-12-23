@@ -18,10 +18,12 @@ Future<void> showCallOptions(
   final video = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: AppColors.surface,
+    // Bottom sheet with the call choices
     builder: (sheetContext) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Title: "Call ...?"
           ListTile(
             title: Text(
               'Call $peerName?',
@@ -33,18 +35,21 @@ Future<void> showCallOptions(
             ),
             subtitle: const Text('Calls are free and are not recorded.'),
           ),
+          // "Video call" row
           ListTile(
             key: const ValueKey('videoCallOption'),
             leading: Icon(Icons.videocam_outlined, color: AppColors.primary),
             title: const Text('Video call'),
             onTap: () => Navigator.pop(sheetContext, true),
           ),
+          // "Voice call" row
           ListTile(
             key: const ValueKey('voiceCallOption'),
             leading: Icon(Icons.call_outlined, color: AppColors.primary),
             title: const Text('Voice call'),
             onTap: () => Navigator.pop(sheetContext, false),
           ),
+          // "Cancel" row
           ListTile(
             leading: const Icon(Icons.close_rounded),
             title: const Text('Cancel'),
@@ -71,6 +76,7 @@ Future<void> showCallOptions(
   );
 }
 
+/// The screen of a call: ringing, connected and ended.
 class CallScreen extends StatefulWidget {
   const CallScreen({
     super.key,
@@ -168,6 +174,8 @@ class _CallScreenState extends State<CallScreen> {
     if (leave) await _call.hangUp();
   }
 
+  /// One round call button with its name below. [color] fills it, for example
+  /// red for End call.
   Widget _control({
     required String label,
     required IconData icon,
@@ -180,6 +188,7 @@ class _CallScreenState extends State<CallScreen> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // The round button
         IconButton(
           key: key,
           tooltip: label,
@@ -198,6 +207,7 @@ class _CallScreenState extends State<CallScreen> {
           icon: Icon(icon),
         ),
         const SizedBox(height: 4),
+        // Name below the button
         ExcludeSemantics(
           child: Text(
             label,
@@ -211,6 +221,7 @@ class _CallScreenState extends State<CallScreen> {
 
   List<Widget> _controls() => switch (_call.phase) {
     CallPhase.incoming => [
+      // Red "Decline" button
       _control(
         key: const ValueKey('declineCallButton'),
         label: 'Decline',
@@ -218,6 +229,7 @@ class _CallScreenState extends State<CallScreen> {
         color: AppColors.danger,
         onPressed: _call.decline,
       ),
+      // Teal "Accept" button
       _control(
         key: const ValueKey('answerCallButton'),
         label: 'Accept',
@@ -227,6 +239,7 @@ class _CallScreenState extends State<CallScreen> {
       ),
     ],
     CallPhase.ended => [
+      // "Close" button after the call has ended
       ElevatedButton(
         key: const ValueKey('closeCallButton'),
         onPressed: () => Navigator.of(context).pop(),
@@ -234,6 +247,7 @@ class _CallScreenState extends State<CallScreen> {
       ),
     ],
     _ => [
+      // "Mute" button
       _control(
         key: const ValueKey('muteButton'),
         label: _call.muted ? 'Unmute' : 'Mute',
@@ -242,6 +256,7 @@ class _CallScreenState extends State<CallScreen> {
         onPressed: _call.toggleMute,
       ),
       if (_call.video)
+        // "Camera on/off" button, only in a video call
         _control(
           label: _call.cameraOff ? 'Camera on' : 'Camera off',
           icon: _call.cameraOff
@@ -251,6 +266,7 @@ class _CallScreenState extends State<CallScreen> {
           onPressed: _call.toggleCamera,
         ),
       if (_call.canSwitchSpeaker)
+        // "Speaker" button, only on a phone
         _control(
           label: _call.speakerOn ? 'Speaker off' : 'Speaker on',
           icon: _call.speakerOn
@@ -260,6 +276,7 @@ class _CallScreenState extends State<CallScreen> {
           onPressed: _call.toggleSpeaker,
         ),
       if (_call.canShareScreen)
+        // "Share screen" button, only in a connected video call
         _control(
           key: const ValueKey('shareScreenButton'),
           label: _call.sharingScreen ? 'Stop sharing' : 'Share screen',
@@ -269,6 +286,7 @@ class _CallScreenState extends State<CallScreen> {
           active: _call.sharingScreen,
           onPressed: _toggleScreenShare,
         ),
+      // Red "End call" button
       _control(
         key: const ValueKey('endCallButton'),
         label: 'End call',
@@ -284,6 +302,7 @@ class _CallScreenState extends State<CallScreen> {
     final remote = _call.buildRemoteVideo();
     final local = _call.buildLocalVideo();
     final sharingText = _sharingText;
+    // Going back asks first, because it ends the call
     return PopScope(
       canPop: _call.phase == CallPhase.ended,
       onPopInvokedWithResult: (didPop, _) {
@@ -291,19 +310,24 @@ class _CallScreenState extends State<CallScreen> {
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
+        // Layers: video at the back, text and buttons on top
         body: Stack(
           fit: StackFit.expand,
           children: [
+            // The other student's video or shared screen; a shared screen can
+            // be zoomed
             if (remote != null)
               _call.peerSharingScreen
                   ? InteractiveViewer(maxScale: 5, child: remote)
                   : remote,
+            // Everything on top of the video
             SafeArea(
               child: Column(
                 children: [
                   const SizedBox(height: 24),
                   if (remote == null) ...[
                     const Spacer(),
+                    // Photo of the other student, while there is no video
                     UserAvatar(
                       name: widget.peerName,
                       image: widget.peerImage,
@@ -311,6 +335,7 @@ class _CallScreenState extends State<CallScreen> {
                     ),
                     const SizedBox(height: 20),
                   ],
+                  // Name and call status, on a dark background over a video
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 24),
                     padding: const EdgeInsets.symmetric(
@@ -323,6 +348,7 @@ class _CallScreenState extends State<CallScreen> {
                     ),
                     child: Column(
                       children: [
+                        // Name
                         Text(
                           widget.peerName,
                           textAlign: TextAlign.center,
@@ -336,6 +362,7 @@ class _CallScreenState extends State<CallScreen> {
                         Semantics(
                           // Announces changes, but not every clock tick.
                           liveRegion: _call.phase != CallPhase.connected,
+                          // Ringing, Connecting, the call time or Call ended
                           child: Text(
                             _status,
                             key: const ValueKey('callStatus'),
@@ -348,6 +375,7 @@ class _CallScreenState extends State<CallScreen> {
                           ),
                         ),
                         if (sharingText != null)
+                          // Notice while someone shares their screen
                           Semantics(
                             liveRegion: true,
                             child: Text(
@@ -365,6 +393,7 @@ class _CallScreenState extends State<CallScreen> {
                   ),
                   const Spacer(),
                   if (local != null)
+                    // Small preview of your own camera
                     Align(
                       alignment: Alignment.centerRight,
                       child: Semantics(
@@ -384,6 +413,7 @@ class _CallScreenState extends State<CallScreen> {
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+                    // The row of round buttons
                     child: Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 8,

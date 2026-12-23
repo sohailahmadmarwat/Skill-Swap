@@ -46,6 +46,19 @@ const helpFaqs = <({String question, String answer})>[
         'Session reminders have their own switch there.',
   ),
   (
+    question: 'How do I change my email or password?',
+    answer:
+        'Open the menu → Settings. A new email works after you open the link '
+        'we send to it.',
+  ),
+  (
+    question: 'How do I delete a chat or a notification?',
+    answer:
+        'Hold a chat in Messages and choose Delete chat; it is deleted only '
+        'for you. Slide a notification to the side to clear it, or tap the '
+        'button at the top to clear all of them.',
+  ),
+  (
     question: 'Can I take back a request I sent?',
     answer:
         'Yes, until it is answered. Tap Pending on the student, or open '
@@ -95,21 +108,25 @@ Future<void> showHelpCenter(BuildContext context) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
+    // Bottom sheet that can be dragged higher
     builder: (sheetContext) => DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.8,
       minChildSize: 0.4,
       maxChildSize: 0.95,
       builder: (context, controller) => SafeArea(
+        // Everything in the sheet, scrollable
         child: ListView(
           controller: controller,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
+            // Icon, title and close button
             Row(
               children: [
                 Icon(Icons.help_outline_rounded, color: AppColors.primary),
                 const SizedBox(width: 10),
                 Expanded(
+                  // Title
                   child: Text(
                     'Help & Support',
                     style: TextStyle(
@@ -119,6 +136,7 @@ Future<void> showHelpCenter(BuildContext context) {
                     ),
                   ),
                 ),
+                // Close button
                 IconButton(
                   tooltip: 'Close help',
                   onPressed: () => Navigator.pop(sheetContext),
@@ -127,6 +145,7 @@ Future<void> showHelpCenter(BuildContext context) {
               ],
             ),
             const SizedBox(height: 8),
+            // Heading: getting started
             Text(
               'Getting started',
               style: TextStyle(
@@ -135,8 +154,9 @@ Future<void> showHelpCenter(BuildContext context) {
               ),
             ),
             const SizedBox(height: 6),
+            // The three steps
             Text(
-              '1. Add what you can teach and want to learn in "Edit Profile & Skills".\n'
+              '1. Add what you can teach and want to learn in "My Skills" on Home.\n'
               '2. Open "Matches" or "Search" and tap Connect.\n'
               '3. After a request is accepted, chat, schedule and rate your session.',
               style: TextStyle(
@@ -146,6 +166,7 @@ Future<void> showHelpCenter(BuildContext context) {
               ),
             ),
             const SizedBox(height: 16),
+            // Heading: questions
             Text(
               'Frequently asked questions',
               style: TextStyle(
@@ -158,11 +179,13 @@ Future<void> showHelpCenter(BuildContext context) {
                 data: Theme.of(
                   context,
                 ).copyWith(dividerColor: Colors.transparent),
+                // One question; tapping it shows the answer
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   minTileHeight: 48,
                   iconColor: AppColors.accent,
                   collapsedIconColor: AppColors.textSecondary,
+                  // The question
                   title: Text(
                     faq.question,
                     style: TextStyle(
@@ -174,6 +197,7 @@ Future<void> showHelpCenter(BuildContext context) {
                   childrenPadding: const EdgeInsets.only(bottom: 12),
                   expandedAlignment: Alignment.centerLeft,
                   children: [
+                    // The answer
                     Text(
                       faq.answer,
                       style: TextStyle(
@@ -186,12 +210,14 @@ Future<void> showHelpCenter(BuildContext context) {
                 ),
               ),
             const SizedBox(height: 12),
+            // Card with the safety advice
             Container(
               padding: const EdgeInsets.all(14),
               decoration: AppColors.card(radius: 14),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Shield icon
                   Icon(
                     Icons.shield_outlined,
                     color: AppColors.primary,
@@ -199,6 +225,7 @@ Future<void> showHelpCenter(BuildContext context) {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
+                    // Advice and the support address
                     child: Text(
                       'Stay safe: use Report or Block from any student\'s '
                       'profile or chat menu (⋮). Still stuck? Email '

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skill_swap/theme/colors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/models/swap_request.dart';
@@ -234,5 +235,43 @@ void main() {
     );
     await tester.pump();
     expect(button('Connect'), findsOneWidget);
+  });
+
+  testWidgets('the header button changes the theme', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => ThemeController.instance.value = ThemeMode.system);
+    await openHome(tester);
+    await tester.tap(find.byKey(const ValueKey('homeThemeButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('themeOption-dark')));
+    await tester.pumpAndSettle();
+    expect(ThemeController.instance.value, ThemeMode.dark);
+    final saved = await SharedPreferences.getInstance();
+    expect(saved.getString('skillswap.themeMode'), 'dark');
+
+    await tester.tap(find.byKey(const ValueKey('homeThemeButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('themeOption-light')));
+    await tester.pumpAndSettle();
+    expect(AppColors.isDark, isFalse);
+  });
+
+  testWidgets('Connect and the letter in a photo are white on teal', (
+    tester,
+  ) async {
+    ThemeController.instance.value = ThemeMode.light;
+    addTearDown(() => ThemeController.instance.value = ThemeMode.system);
+    await openHome(tester);
+    final letter = tester.widget<Text>(
+      find.descendant(of: card('peer-uid'), matching: find.text('T')),
+    );
+    expect(letter.style!.color, AppColors.onPrimary);
+    final button = tester.widget<OutlinedButton>(
+      find.descendant(
+        of: card('peer-uid'),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+      ),
+    );
+    expect(button.style!.foregroundColor!.resolve({}), AppColors.onPrimary);
   });
 }

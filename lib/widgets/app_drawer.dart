@@ -53,6 +53,7 @@ class _AppDrawerState extends State<AppDrawer> {
 
   String get currentRoute => widget.currentRoute;
 
+  /// Redraws the side menu when the number of new items changes.
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: AppActivity.instance,
@@ -62,7 +63,9 @@ class _AppDrawerState extends State<AppDrawer> {
   static String? _count(int value) =>
       value == 0 ? null : '${CountBadge.label(value)} new';
 
+  /// The side menu: your name on top, the menu items, the slogan below.
   Widget _buildDrawer(BuildContext context) {
+    // The side menu itself
     return Drawer(
       backgroundColor: AppColors.surface,
       child: Column(
@@ -91,6 +94,7 @@ class _AppDrawerState extends State<AppDrawer> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Your name
                           Text(
                             UserSession.currentUser.name,
                             style: TextStyle(
@@ -100,6 +104,7 @@ class _AppDrawerState extends State<AppDrawer> {
                             ),
                           ),
                           const SizedBox(height: 4),
+                          // Your department
                           Text(
                             UserSession.currentUser.department,
                             style: TextStyle(
@@ -111,6 +116,7 @@ class _AppDrawerState extends State<AppDrawer> {
                         ],
                       ),
                     ),
+                    // Small arrow
                     Icon(
                       Icons.chevron_right,
                       color: AppColors.textSecondary,
@@ -121,6 +127,7 @@ class _AppDrawerState extends State<AppDrawer> {
               ),
             ),
           ),
+          // Thin line
           Divider(color: AppColors.border, height: 1),
 
           // Menu List of ListTiles
@@ -128,6 +135,7 @@ class _AppDrawerState extends State<AppDrawer> {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 10),
               children: [
+                // Home
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.home_outlined,
@@ -140,59 +148,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     }
                   },
                 ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'Find Matches',
-                  isSelected: currentRoute == '/match',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/match');
-                  },
-                ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.person_outline,
-                  title: 'My Profile',
-                  isSelected: currentRoute == '/my-profile',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/my-profile');
-                  },
-                ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.swap_horiz,
-                  title: 'My Requests',
-                  badge: _count(AppActivity.instance.pendingRequests),
-                  isSelected: currentRoute == '/swap-requests',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/swap-requests');
-                  },
-                ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.chat_bubble_outline,
-                  title: 'Messages',
-                  badge: _count(AppActivity.instance.unreadMessages),
-                  isSelected: currentRoute == '/messages',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/messages');
-                  },
-                ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.event_available_outlined,
-                  title: 'Sessions',
-                  badge: _count(AppActivity.instance.pendingSessions),
-                  isSelected: currentRoute == '/schedule',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/schedule');
-                  },
-                ),
+                // Favorites
                 _buildDrawerItem(
                   key: const ValueKey('drawerFavoritesItem'),
                   context: context,
@@ -204,6 +160,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     Navigator.pushNamed(context, '/favorites');
                   },
                 ),
+                // Ratings, with the number still to give
                 _buildDrawerItem(
                   key: const ValueKey('drawerRatingsItem'),
                   context: context,
@@ -216,17 +173,8 @@ class _AppDrawerState extends State<AppDrawer> {
                     Navigator.pushNamed(context, '/rating');
                   },
                 ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.edit_outlined,
-                  title: 'Edit Profile & Skills',
-                  isSelected: currentRoute == '/edit-profile',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.pushNamed(context, '/edit-profile');
-                  },
-                ),
                 if (_isAdmin)
+                  // Admin page, only for admins
                   _buildDrawerItem(
                     context: context,
                     icon: Icons.admin_panel_settings_outlined,
@@ -237,6 +185,19 @@ class _AppDrawerState extends State<AppDrawer> {
                       Navigator.pushNamed(context, '/admin');
                     },
                   ),
+                // Settings: change email and password
+                _buildDrawerItem(
+                  key: const ValueKey('drawerSettingsItem'),
+                  context: context,
+                  icon: Icons.settings_outlined,
+                  title: 'Settings',
+                  isSelected: currentRoute == '/settings',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, '/settings');
+                  },
+                ),
+                // Account & Privacy
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.manage_accounts_outlined,
@@ -247,16 +208,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     Navigator.pushNamed(context, '/account');
                   },
                 ),
-                _buildDrawerItem(
-                  key: const ValueKey('drawerThemeItem'),
-                  context: context,
-                  icon: AppColors.isDark
-                      ? Icons.dark_mode_outlined
-                      : Icons.light_mode_outlined,
-                  title:
-                      'Theme: ${_themeLabel(ThemeController.instance.value)}',
-                  onTap: () => _chooseTheme(context),
-                ),
+                // Short guide to the app
                 _buildDrawerItem(
                   key: const ValueKey('howItWorksItem'),
                   context: context,
@@ -267,6 +219,7 @@ class _AppDrawerState extends State<AppDrawer> {
                     showHowItWorks(context);
                   },
                 ),
+                // Help & Support
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.help_outline,
@@ -281,8 +234,10 @@ class _AppDrawerState extends State<AppDrawer> {
                     horizontal: 16,
                     vertical: 8,
                   ),
+                  // Thin line above Log Out
                   child: Divider(color: AppColors.border),
                 ),
+                // Log Out
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.logout,
@@ -307,6 +262,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   children: [
                     Icon(Icons.terrain, color: AppColors.primary, size: 20),
                     const SizedBox(width: 8),
+                    // Platform name
                     Text(
                       'SkillSwap Platform',
                       style: TextStyle(
@@ -318,6 +274,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   ],
                 ),
                 const SizedBox(height: 4),
+                // Slogan
                 Text(
                   'Better Skills,\nBigger Opportunities',
                   style: TextStyle(
@@ -334,43 +291,6 @@ class _AppDrawerState extends State<AppDrawer> {
     );
   }
 
-  static String _themeLabel(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => 'System',
-    ThemeMode.light => 'Light',
-    ThemeMode.dark => 'Dark',
-  };
-
-  Future<void> _chooseTheme(BuildContext context) async {
-    final chosen = await showDialog<ThemeMode>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Theme'),
-        children: [
-          for (final (mode, icon, detail) in const [
-            (ThemeMode.light, Icons.light_mode_outlined, 'White background'),
-            (ThemeMode.dark, Icons.dark_mode_outlined, 'Black background'),
-            (
-              ThemeMode.system,
-              Icons.brightness_auto_outlined,
-              'Same as your phone',
-            ),
-          ])
-            ListTile(
-              key: ValueKey('themeOption-${mode.name}'),
-              leading: Icon(icon, color: AppColors.accent),
-              title: Text(_themeLabel(mode)),
-              subtitle: Text(detail),
-              trailing: ThemeController.instance.value == mode
-                  ? Icon(Icons.check_rounded, color: AppColors.accent)
-                  : null,
-              onTap: () => Navigator.pop(dialogContext, mode),
-            ),
-        ],
-      ),
-    );
-    if (chosen != null) await ThemeController.instance.choose(chosen);
-  }
-
   void _showHelpDialog(BuildContext context) {
     showHelpCenter(context);
   }
@@ -378,16 +298,19 @@ class _AppDrawerState extends State<AppDrawer> {
   Future<void> _signOut(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      // Pop-up: "Log out of SkillSwap?"
       builder: (dialogContext) => AlertDialog(
         title: const Text('Log out of SkillSwap?'),
         content: const Text(
           'You will need to sign in again to view your messages, requests, and scheduled sessions.',
         ),
         actions: [
+          // "Cancel" button
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
+          // "Log Out" button
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
@@ -440,6 +363,7 @@ class _AppDrawerState extends State<AppDrawer> {
         ? AppColors.error
         : (isSelected ? AppColors.accent : AppColors.textSecondary);
 
+    // Background; teal tint and border on the current page
     return Container(
       key: key,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
@@ -457,6 +381,7 @@ class _AppDrawerState extends State<AppDrawer> {
         minTileHeight: 48,
         selected: isSelected,
         leading: Icon(icon, color: activeColor, size: 21),
+        // Title
         title: Text(
           title,
           style: TextStyle(
@@ -466,6 +391,7 @@ class _AppDrawerState extends State<AppDrawer> {
           ),
         ),
         trailing: badge != null
+            // Small label with a number on the right
             ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(

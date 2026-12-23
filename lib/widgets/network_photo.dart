@@ -28,6 +28,7 @@ class NetworkPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = width.isFinite ? width : MediaQuery.sizeOf(context).width;
     final pixels = (shown * MediaQuery.devicePixelRatioOf(context)).ceil();
+    // Loads the photo and keeps a copy on the device
     return CachedNetworkImage(
       imageUrl: Cloudinary.sized(url, pixels),
       width: width,

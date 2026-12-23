@@ -8,6 +8,7 @@ import '../services/firebase_storage_service.dart';
 import '../theme/colors.dart';
 import 'network_photo.dart';
 
+/// The wide picture behind a profile photo. Without a photo it is plain teal.
 class ProfileCover extends StatefulWidget {
   const ProfileCover({
     super.key,
@@ -61,8 +62,10 @@ class _ProfileCoverState extends State<ProfileCover> {
     );
   }
 
+  /// Shown when there is no cover photo.
   Widget _defaultCover() => ColoredBox(color: AppColors.sentBubble);
 
+  /// The cover photo, from this app's storage or from the internet.
   Widget _backgroundImage() {
     final cover = widget.coverPhoto?.trim();
     if (cover == null || cover.isEmpty) return _defaultCover();
@@ -102,6 +105,7 @@ class _ProfileCoverState extends State<ProfileCover> {
     final content = SizedBox(
       height: widget.height,
       width: double.infinity,
+      // Photo at the back, buttons on top
       child: Stack(
         fit: StackFit.expand,
         children: [

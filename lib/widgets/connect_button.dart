@@ -108,6 +108,7 @@ class _ConnectButtonState extends State<ConnectButton> {
     unawaited(Navigator.pushNamed<void>(context, route, arguments: argument));
   }
 
+  /// Chooses the text, icon and action that fit the current request.
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: AppActivity.instance,
@@ -152,13 +153,12 @@ class _ConnectButtonState extends State<ConnectButton> {
         child: SizedBox(
           width: widget.expanded ? double.infinity : null,
           height: widget.expanded ? 52 : 48,
+          // The button
           child: OutlinedButton.icon(
             onPressed: _busy ? null : onPressed,
             style: OutlinedButton.styleFrom(
               backgroundColor: pending ? null : AppColors.primary,
-              foregroundColor: pending
-                  ? AppColors.accent
-                  : AppColors.textPrimary,
+              foregroundColor: pending ? AppColors.accent : AppColors.onPrimary,
               side: BorderSide(
                 color: pending ? AppColors.accent : AppColors.primary,
               ),
@@ -169,6 +169,7 @@ class _ConnectButtonState extends State<ConnectButton> {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            // Spinner while busy, otherwise the icon
             icon: _busy
                 ? const SizedBox(
                     width: 16,
@@ -184,6 +185,7 @@ class _ConnectButtonState extends State<ConnectButton> {
   );
 }
 
+/// Bottom sheet to answer a request: Accept or Decline.
 class _RespondSheet extends StatelessWidget {
   const _RespondSheet({required this.name, required this.request});
 
@@ -193,6 +195,7 @@ class _RespondSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final note = request.message?.trim() ?? '';
+    // The sheet
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -200,6 +203,7 @@ class _RespondSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Who sent the request
             Text(
               NotificationText.request(name),
               style: TextStyle(
@@ -216,9 +220,11 @@ class _RespondSheet extends StatelessWidget {
               Text(note, style: TextStyle(color: AppColors.textSecondary)),
             ],
             const SizedBox(height: 20),
+            // The two buttons
             Row(
               children: [
                 Expanded(
+                  // "Decline" button
                   child: OutlinedButton(
                     key: const ValueKey('respondDecline'),
                     onPressed: () => Navigator.pop(context, false),
@@ -227,6 +233,7 @@ class _RespondSheet extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
+                  // "Accept" button
                   child: ElevatedButton(
                     key: const ValueKey('respondAccept'),
                     onPressed: () => Navigator.pop(context, true),

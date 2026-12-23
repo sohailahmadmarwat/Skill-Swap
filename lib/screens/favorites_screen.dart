@@ -43,15 +43,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   );
 
   @override
+  // The whole page
   Widget build(BuildContext context) => Scaffold(
+    // Top bar
     appBar: AppBar(title: const Text('Favorites')),
+    // Rebuilds when a heart is tapped anywhere in the app
     body: ListenableBuilder(
       listenable: _prefs,
       builder: (context, _) {
         final uids = _prefs.favoriteUids
             .where((uid) => !_prefs.isBlocked(uid))
             .toList();
+        // Nothing saved yet
         if (uids.isEmpty) return _empty();
+        // The list of saved students
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(
             PageFrame.margin,
@@ -62,18 +67,21 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           itemCount: uids.length,
           itemBuilder: (context, index) {
             final uid = uids[index];
+            // Loads one student's profile
             return FutureBuilder<Student?>(
               key: ValueKey('favorite-$uid'),
               future: _profile(uid),
               builder: (context, snapshot) {
                 final student = snapshot.data;
                 if (snapshot.connectionState != ConnectionState.done) {
+                  // Loading circle for this row
                   return const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Center(child: CircularProgressIndicator()),
                   );
                 }
                 if (student == null) return _missing(uid);
+                // The student card with a filled heart
                 return StudentCard(
                   student: student,
                   isFavorite: true,
@@ -87,10 +95,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     ),
   );
 
+  /// Row for a saved student whose account no longer exists.
   Widget _missing(String uid) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: DecoratedBox(
       decoration: AppColors.card(),
+      // Icon, message and Remove button
       child: ListTile(
         leading: Icon(
           Icons.person_off_outlined,
@@ -100,6 +110,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           'This profile is no longer available.',
           style: TextStyle(color: AppColors.textSecondary),
         ),
+        // "Remove" button
         trailing: TextButton(
           onPressed: () => unawaited(_prefs.toggleFavorite(uid)),
           child: const Text('Remove'),
@@ -108,6 +119,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     ),
   );
 
+  /// Shown when nothing is saved: icon, text and a button.
   Widget _empty() => Center(
     child: Padding(
       padding: const EdgeInsets.all(PageFrame.margin),
@@ -116,6 +128,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         children: [
           Icon(Icons.favorite_border, color: AppColors.accent, size: 48),
           const SizedBox(height: 12),
+          // Heading
           Text(
             'No favorites yet',
             style: TextStyle(
@@ -125,12 +138,14 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             ),
           ),
           const SizedBox(height: 6),
+          // Hint
           Text(
             'Tap the heart on a student card to save them here.',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 16),
+          // "Find students" button, back to Home
           ElevatedButton.icon(
             onPressed: () => Navigator.pushNamedAndRemoveUntil(
               context,

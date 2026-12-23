@@ -32,9 +32,11 @@ class PageFrame extends StatelessWidget {
       left: math.max(0, insets.left - sideGutter),
       right: math.max(0, insets.right - sideGutter),
     );
+    // Background on both sides of the page
     return ColoredBox(
       color: AppColors.background,
       child: Center(
+        // The page itself, never wider than [maxWidth]
         child: SizedBox(
           width: width,
           child: MediaQuery(

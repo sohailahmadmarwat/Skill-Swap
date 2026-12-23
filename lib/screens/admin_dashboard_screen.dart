@@ -13,6 +13,8 @@ import '../theme/colors.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/page_frame.dart';
 
+/// Admin Security Center: reports, users, audit log and ratings. Only accounts
+/// listed in Firestore `admins` can open it.
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key, this.firestoreService});
 
@@ -145,12 +147,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
+      // Pop-up that asks the admin for a reason before an action
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: AppColors.border),
         ),
+        // Pop-up title
         title: Text(
           title,
           style: TextStyle(
@@ -158,15 +162,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             fontWeight: FontWeight.bold,
           ),
         ),
+        // Pop-up content: explanation and the reason box
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Explanation of the action
             Text(
               subtitle,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
+            // Text box for the reason
             TextField(
               controller: controller,
               maxLines: 3,
@@ -185,10 +192,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ],
         ),
         actions: [
+          // Cancel button
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
+          // Confirm button: red for a destructive action, teal otherwise
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: destructive
@@ -322,9 +331,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Waits for the admin check before showing anything
     return FutureBuilder<bool>(
       future: _adminCheckFuture,
       builder: (context, snapshot) {
+        // While checking: a loading circle
         if (snapshot.connectionState != ConnectionState.done) {
           return Scaffold(
             appBar: AppBar(title: const Text('Admin Security Center')),
@@ -334,6 +345,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           );
         }
 
+        // Not an admin: the "access restricted" page
         if (snapshot.data != true) {
           return _buildAccessDenied();
         }
@@ -342,13 +354,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             .where((r) => r.status == SecurityReportStatus.open)
             .length;
 
+        // The dashboard itself
         return Scaffold(
+          // Top bar with back arrow, title and tabs
           appBar: AppBar(
+            // Back arrow
             leading: IconButton(
               tooltip: 'Back',
               icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
               onPressed: () => Navigator.pop(context),
             ),
+            // Shield icon and title
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -364,6 +380,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ),
               ],
             ),
+            // The four tabs
             bottom: TabBar(
               controller: _tabController,
               isScrollable: true,
@@ -371,13 +388,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               labelColor: AppColors.accent,
               unselectedLabelColor: AppColors.textSecondary,
               tabs: [
+                // Tab 1: totals
                 const Tab(text: 'Overview'),
+                // Tab 2: reports, with the number still open
                 Tab(text: openCount > 0 ? 'Reports ($openCount)' : 'Reports'),
+                // Tab 3: all students
                 Tab(text: 'Users (${_profiles.length})'),
+                // Tab 4: admin actions and ratings
                 const Tab(text: 'Audit & Reviews'),
               ],
             ),
           ),
+          // The page of each tab, in the same order as the tabs above
           body: TabBarView(
             controller: _tabController,
             children: [
@@ -392,12 +414,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Shown to anyone who is not an admin.
   Widget _buildAccessDenied() {
     return Scaffold(
       appBar: AppBar(title: const Text('Admin Security Center')),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(PageFrame.margin),
+          // Card in the middle of the page
           child: Container(
             constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
             padding: const EdgeInsets.all(24),
@@ -407,6 +431,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               children: [
                 Icon(Icons.shield_outlined, color: AppColors.error, size: 52),
                 const SizedBox(height: 14),
+                // Heading
                 Text(
                   'Admin Access Restricted',
                   textAlign: TextAlign.center,
@@ -417,6 +442,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                 ),
                 const SizedBox(height: 8),
+                // Explanation
                 Text(
                   'This dashboard is enforced by server-side Firebase Security Rules and is only accessible to authorized platform administrators.',
                   textAlign: TextAlign.center,
@@ -427,6 +453,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                 ),
                 const SizedBox(height: 20),
+                // Button back to the app
                 ElevatedButton.icon(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.arrow_back, size: 18),
@@ -440,14 +467,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Tab 1: number cards and the list of security rules.
   Widget _buildOverviewTab(int openReports) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Number cards; they wrap to the next line on a narrow screen
         Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
+            // Card: number of profiles. Tapping it opens the Users tab
             _metricCard(
               label: 'Verified Profiles',
               value: '${_profiles.length}',
@@ -455,6 +485,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               color: AppColors.accent,
               onTap: () => _tabController.animateTo(2),
             ),
+            // Card: open reports. Tapping it opens the Reports tab
             _metricCard(
               label: 'Open Reports',
               value: '$openReports',
@@ -462,6 +493,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               color: openReports > 0 ? AppColors.error : AppColors.accent,
               onTap: () => _tabController.animateTo(1),
             ),
+            // Card: suspended accounts. Turns red when there are any
             _metricCard(
               label: 'Suspended Accounts',
               value: '${_suspensions.length}',
@@ -471,18 +503,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   : AppColors.accent,
               onTap: () => _tabController.animateTo(2),
             ),
+            // Card: swap requests
             _metricCard(
               label: 'Swap Requests',
               value: '${_swapRequests.length}',
               icon: Icons.swap_horiz_rounded,
               color: AppColors.primary,
             ),
+            // Card: scheduled sessions
             _metricCard(
               label: 'Scheduled Sessions',
               value: '${_sessions.length}',
               icon: Icons.event_available_outlined,
               color: AppColors.accent,
             ),
+            // Card: ratings. Tapping it opens the Audit & Reviews tab
             _metricCard(
               label: 'Verified Ratings',
               value: '${_ratings.length}',
@@ -493,12 +528,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ],
         ),
         const SizedBox(height: 20),
+        // Card that lists the security controls
         Container(
           padding: const EdgeInsets.all(18),
           decoration: AppColors.card(radius: 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Heading of the card, with a shield icon
               Row(
                 children: [
                   Icon(
@@ -518,6 +555,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ],
               ),
               const SizedBox(height: 12),
+              // One line with a tick for each control
               const _SecurityCheckRow(
                 'Server-enforced email verification gate',
               ),
@@ -549,6 +587,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// One number card: icon, big number and label.
   Widget _metricCard({
     required String label,
     required String value,
@@ -558,9 +597,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }) {
     return SizedBox(
       width: 168,
+      // Makes the card tappable
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
+        // The card's background and border
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: AppColors.card(radius: 16),
@@ -569,6 +610,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             children: [
               Icon(icon, color: color, size: 22),
               const SizedBox(height: 10),
+              // The big number
               Text(
                 value,
                 style: TextStyle(
@@ -578,6 +620,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ),
               ),
               const SizedBox(height: 2),
+              // The label below it
               Text(
                 label,
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
@@ -589,6 +632,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Tab 2: reports sent by students.
   Widget _buildReportsTab() {
     final visibleReports = _showOpenReportsOnly
         ? _reports
@@ -602,16 +646,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
     return Column(
       children: [
+        // Filter buttons: Open or All
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
           child: Row(
             children: [
+              // "Open" filter
               ChoiceChip(
                 label: const Text('Open'),
                 selected: _showOpenReportsOnly,
                 onSelected: (_) => setState(() => _showOpenReportsOnly = true),
               ),
               const SizedBox(width: 8),
+              // "All" filter
               ChoiceChip(
                 label: Text('All (${_reports.length})'),
                 selected: !_showOpenReportsOnly,
@@ -622,6 +669,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         Expanded(
           child: visibleReports.isEmpty
+              // Message when there are no reports
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -631,6 +679,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ),
                   ),
                 )
+              // The list of reports
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: visibleReports.length,
@@ -639,6 +688,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     final report = visibleReports[index];
                     final isTargetSuspended =
                         _suspensionByUid(report.targetUid) != null;
+                    // One report card
                     return Container(
                       key: ValueKey('adminReport-${report.id}'),
                       padding: const EdgeInsets.all(16),
@@ -646,6 +696,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Top row: category, status and date
                           Row(
                             children: [
                               _pill(report.category.label, AppColors.error),
@@ -657,6 +708,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                     : AppColors.accent,
                               ),
                               const Spacer(),
+                              // Date of the report
                               Text(
                                 _formatDate(report.createdAt),
                                 style: TextStyle(
@@ -667,6 +719,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             ],
                           ),
                           const SizedBox(height: 10),
+                          // Who was reported
                           Text(
                             'Target: ${_displayName(report.targetUid)}',
                             style: TextStyle(
@@ -675,6 +728,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                               fontSize: 14,
                             ),
                           ),
+                          // Who sent the report
                           Text(
                             'Reported by: ${_displayName(report.reporterUid)}',
                             style: TextStyle(
@@ -683,6 +737,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             ),
                           ),
                           const SizedBox(height: 8),
+                          // What the student wrote
                           Text(
                             report.reason,
                             style: TextStyle(
@@ -693,6 +748,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           ),
                           if (report.resolutionNote != null) ...[
                             const SizedBox(height: 8),
+                            // Note the admin left when closing it
                             Text(
                               'Resolution: ${report.resolutionNote}',
                               style: TextStyle(
@@ -702,6 +758,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                             ),
                           ],
                           const SizedBox(height: 12),
+                          // Action buttons
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
@@ -709,6 +766,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                               if (report.status == SecurityReportStatus.open ||
                                   report.status ==
                                       SecurityReportStatus.reviewing) ...[
+                                // "Resolve" button
                                 ElevatedButton.icon(
                                   onPressed: _actionInFlight
                                       ? null
@@ -719,6 +777,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                   icon: const Icon(Icons.check, size: 16),
                                   label: const Text('Resolve'),
                                 ),
+                                // "Dismiss" button
                                 OutlinedButton(
                                   onPressed: _actionInFlight
                                       ? null
@@ -731,6 +790,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                               ],
                               if (!isTargetSuspended &&
                                   report.targetUid != _service.currentUserUid)
+                                // "Suspend Target" button
                                 TextButton.icon(
                                   style: TextButton.styleFrom(
                                     foregroundColor: AppColors.error,
@@ -756,6 +816,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Tab 3: every student, with search and moderation buttons.
   Widget _buildUsersTab() {
     final filtered = _profiles
         .where((student) {
@@ -771,6 +832,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          // Search box
           child: TextField(
             controller: _userSearchController,
             style: TextStyle(color: AppColors.textPrimary),
@@ -794,12 +856,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         Expanded(
           child: filtered.isEmpty
+              // Message when nobody matches the search
               ? Center(
                   child: Text(
                     'No matching student profiles.',
                     style: TextStyle(color: AppColors.textSecondary),
                   ),
                 )
+              // The list of students
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: filtered.length,
@@ -809,6 +873,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     final uid = student.id ?? '';
                     final suspension = _suspensionByUid(uid);
                     final isSelf = uid == _service.currentUserUid;
+                    // One student card
                     return Container(
                       key: ValueKey('adminUser-$uid'),
                       padding: const EdgeInsets.all(14),
@@ -816,8 +881,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Photo, name and status
                           Row(
                             children: [
+                              // Profile photo
                               UserAvatar(
                                 name: student.name,
                                 image: student.image,
@@ -828,6 +895,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    // Name
                                     Text(
                                       student.name,
                                       style: TextStyle(
@@ -836,6 +904,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                         fontSize: 15,
                                       ),
                                     ),
+                                    // Department and user ID
                                     Text(
                                       student.department,
                                       style: TextStyle(
@@ -856,6 +925,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           ),
                           if (suspension != null) ...[
                             const SizedBox(height: 8),
+                            // Why the student is suspended
                             Text(
                               'Suspension reason: ${suspension.reason}',
                               style: TextStyle(
@@ -866,11 +936,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           ],
                           if (!isSelf && uid.isNotEmpty) ...[
                             const SizedBox(height: 10),
+                            // Action buttons; hidden on the admin's own card
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: [
                                 if (suspension != null)
+                                  // "Reinstate" button, for a suspended student
                                   OutlinedButton.icon(
                                     onPressed: _actionInFlight
                                         ? null
@@ -882,6 +954,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                     label: const Text('Reinstate'),
                                   )
                                 else
+                                  // "Suspend" button, for an active student
                                   ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.danger,
@@ -896,6 +969,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                                     ),
                                     label: const Text('Suspend'),
                                   ),
+                                // "Remove Profile" button
                                 TextButton.icon(
                                   style: TextButton.styleFrom(
                                     foregroundColor: AppColors.error,
@@ -922,10 +996,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Tab 4: what admins did, then all ratings.
   Widget _buildAuditAndRatingsTab() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Heading: audit log
         Text(
           'Immutable Admin Audit Log',
           style: TextStyle(
@@ -936,6 +1012,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         const SizedBox(height: 10),
         if (_auditLogs.isEmpty)
+          // Message when the log is empty
           Container(
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 14),
@@ -946,6 +1023,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           )
         else
           for (final log in _auditLogs.take(25))
+            // One card for each admin action
             Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
@@ -953,10 +1031,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Action name and date
                   Row(
                     children: [
                       _pill(log.action, AppColors.accent),
                       const Spacer(),
+                      // Date
                       Text(
                         _formatDate(log.createdAt),
                         style: TextStyle(
@@ -967,6 +1047,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ],
                   ),
                   const SizedBox(height: 6),
+                  // Who or what it was about
                   Text(
                     'Target: ${_displayName(log.targetId)}',
                     style: TextStyle(
@@ -976,6 +1057,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ),
                   ),
                   const SizedBox(height: 4),
+                  // The reason that was given
                   Text(
                     log.details,
                     style: TextStyle(
@@ -987,6 +1069,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
             ),
         const SizedBox(height: 22),
+        // Heading: ratings
         Text(
           'Session Ratings Moderation',
           style: TextStyle(
@@ -997,6 +1080,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         const SizedBox(height: 10),
         if (_ratings.isEmpty)
+          // Message when there are no ratings
           Container(
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 14),
@@ -1007,6 +1091,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           )
         else
           for (final rating in _ratings.take(25))
+            // One card for each rating
             Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
@@ -1014,11 +1099,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Stars, then who rated whom
                   Row(
                     children: [
                       _pill('${rating.rating}/5 ★', AppColors.accent),
                       const SizedBox(width: 8),
                       Expanded(
+                        // Reviewer → reviewed student
                         child: Text(
                           '${_displayName(rating.reviewerUid)} → ${_displayName(rating.revieweeUid)}',
                           maxLines: 1,
@@ -1034,6 +1121,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                   if (rating.comment != null && rating.comment!.isNotEmpty) ...[
                     const SizedBox(height: 6),
+                    // The written comment
                     Text(
                       rating.comment!,
                       style: TextStyle(
@@ -1045,6 +1133,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
+                    // "Remove Rating" button
                     child: TextButton.icon(
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.error,
@@ -1063,6 +1152,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  /// Small rounded label, such as a status.
   Widget _pill(String text, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
     decoration: BoxDecoration(
@@ -1077,6 +1167,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   );
 }
 
+/// One line with a tick in the list of security controls.
 class _SecurityCheckRow extends StatelessWidget {
   const _SecurityCheckRow(this.label);
 
@@ -1086,11 +1177,13 @@ class _SecurityCheckRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
+      // Tick icon and text side by side
       child: Row(
         children: [
           Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 16),
           const SizedBox(width: 8),
           Expanded(
+            // Text of the control
             child: Text(
               label,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),

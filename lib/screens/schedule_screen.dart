@@ -17,6 +17,7 @@ import '../widgets/status_badge.dart';
 import '../widgets/user_avatar.dart';
 import 'rating_screen.dart';
 
+/// My Sessions, or the sessions of one swap when [requestId] is given.
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key, this.requestId, this.firestoreService});
 
@@ -249,6 +250,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
   }
 
+  /// Icon with a message, for an empty list or an error, and a button.
   Widget _state({
     required IconData icon,
     required String message,
@@ -263,6 +265,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         children: [
           Icon(icon, color: AppColors.textSecondary, size: 42),
           const SizedBox(height: 12),
+          // Message
           Text(
             message,
             textAlign: TextAlign.center,
@@ -274,6 +277,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 16),
+            // Main button, for example "View My Requests"
             ElevatedButton.icon(
               onPressed: onAction,
               icon: const Icon(Icons.swap_horiz_rounded, size: 18),
@@ -282,6 +286,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ],
           if (onRetry != null) ...[
             const SizedBox(height: 12),
+            // "Retry" button
             TextButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
@@ -296,8 +301,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final requestId = widget.requestId;
+    // The whole page
     return Scaffold(
+      // Top bar
       appBar: AppBar(
+        // Back arrow
         leading: IconButton(
           tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: AppColors.textPrimary),
@@ -315,6 +323,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 if (request == null) return const SizedBox.shrink();
                 return SafeArea(
                   minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  // "Propose a session" button
                   child: ElevatedButton.icon(
                     key: const ValueKey('proposeSessionButton'),
                     onPressed: () => _openProposalForm(requestId: request.id),
@@ -337,6 +346,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             )
           : requestId == null
           ? _buildSessionList()
+          // Loads the swap first, to make sure it was accepted
           : FutureBuilder<SwapRequest>(
               future: _requestFuture,
               builder: (context, snapshot) {
@@ -359,6 +369,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
+  /// The live list of sessions.
   Widget _buildSessionList({SwapRequest? request}) {
     final stream = _sessionsStream;
     if (stream == null) {
@@ -381,6 +392,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
+          // Loading circle
           return Center(
             child: CircularProgressIndicator(color: AppColors.accent),
           );
@@ -402,6 +414,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           );
         }
 
+        // The list
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
@@ -438,6 +451,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ..sort((first, second) => second.startsAt.compareTo(first.startsAt));
 
     return [
+      // Group: upcoming sessions
       if (upcoming.isNotEmpty) ...[
         _sectionTitle('Upcoming'),
         for (final session in upcoming)
@@ -446,6 +460,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: _sessionCard(session),
           ),
       ],
+      // Group: past and cancelled sessions
       if (history.isNotEmpty) ...[
         _sectionTitle('Session history'),
         for (final session in history)
@@ -457,6 +472,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     ];
   }
 
+  /// Heading of a group.
   Widget _sectionTitle(String title) => Padding(
     padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
     child: Text(
@@ -469,12 +485,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     ),
   );
 
+  /// Card at the top with the two skills of this swap.
   Widget _requestHeader(SwapRequest request) => Container(
     padding: const EdgeInsets.all(16),
     decoration: AppColors.card(radius: 18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Heading of the card
         Text(
           'Accepted skill swap',
           style: TextStyle(
@@ -484,6 +502,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
         ),
         const SizedBox(height: 5),
+        // The two skills
         Text(
           '${request.offeredSkill}  ↔  ${request.requestedSkill}',
           style: TextStyle(
@@ -493,6 +512,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
         ),
         const SizedBox(height: 6),
+        // Hint
         Text(
           'Tap "Propose a session" below to suggest a day and time.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
@@ -501,6 +521,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     ),
   );
 
+  /// One session in the list. Tapping it opens the details.
   Widget _sessionCard(ScheduledSession session) {
     final uid = _service.currentUserUid;
     final otherUid = uid == null
@@ -515,21 +536,25 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       builder: (context, snapshot) {
         final name = snapshot.data?.name ?? 'Swap participant';
         final localStart = session.startsAt.toLocal();
+        // Makes the card tappable
         return InkWell(
           key: ValueKey('session-${session.id}'),
           borderRadius: BorderRadius.circular(18),
           onTap: () => _showSessionDetails(session),
+          // The card
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: AppColors.card(radius: 18),
             child: Row(
               children: [
+                // Photo of the partner
                 UserAvatar(name: name, image: snapshot.data?.image, radius: 22),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Name of the partner
                       Text(
                         name,
                         maxLines: 1,
@@ -540,6 +565,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         ),
                       ),
                       const SizedBox(height: 5),
+                      // Date and time
                       Text(
                         '${_dateLabel(localStart)} · ${_timeLabel(localStart)}',
                         style: TextStyle(
@@ -547,6 +573,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           fontSize: 12,
                         ),
                       ),
+                      // Length and time zone
                       Text(
                         '${session.durationMinutes} min · ${_timeZoneLabel(localStart)}',
                         maxLines: 1,
@@ -560,12 +587,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                // Right side: status and rating button
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     _statusChip(session),
                     if (_myRatingsBySessionId[session.id] != null) ...[
                       const SizedBox(height: 6),
+                      // Rating already given; opens it
                       TextButton.icon(
                         key: ValueKey('rateSessionCard-${session.id}'),
                         onPressed: () => _openRating(session, snapshot.data),
@@ -582,6 +611,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       DateTime.now().toUtc(),
                     )) ...[
                       const SizedBox(height: 6),
+                      // "Rate" button
                       OutlinedButton.icon(
                         key: ValueKey('rateSessionCard-${session.id}'),
                         onPressed: () => _openRating(session, snapshot.data),
@@ -603,12 +633,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
+  /// Pending, Accepted, Declined, Cancelled or Completed.
   Widget _statusChip(ScheduledSession session) =>
       StatusBadge(_appStatusFor(session));
 }
 
+/// What a student can do with a session.
 enum _SessionAction { accept, decline, cancel }
 
+/// Bottom sheet with everything about one session.
 class _SessionDetailsSheet extends StatefulWidget {
   const _SessionDetailsSheet({
     required this.session,
@@ -680,6 +713,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     final session = widget.session;
     final localStart = session.startsAt.toLocal();
     return SafeArea(
+      // Space around the sheet
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -687,6 +721,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
           20,
           MediaQuery.viewInsetsOf(context).bottom + 24,
         ),
+        // Loads the name of the partner
         child: FutureBuilder<Student?>(
           future: widget.otherProfile,
           builder: (context, snapshot) {
@@ -695,9 +730,11 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Title, status and close button
                 Row(
                   children: [
                     Expanded(
+                      // Title
                       child: Text(
                         'Session details',
                         style: TextStyle(
@@ -707,7 +744,9 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
                         ),
                       ),
                     ),
+                    // Status label
                     StatusBadge(_appStatusFor(session)),
+                    // Close button
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
@@ -737,6 +776,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
+                    // What went wrong
                     child: Text(
                       _error!,
                       style: TextStyle(color: AppColors.error),
@@ -751,6 +791,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     );
   }
 
+  /// One line with a label on the left and its value on the right.
   Widget _detailLine(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(
@@ -758,12 +799,14 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
       children: [
         SizedBox(
           width: 100,
+          // Label
           child: Text(
             label,
             style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
         ),
         Expanded(
+          // Value
           child: Text(
             value,
             style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
@@ -773,6 +816,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
     ),
   );
 
+  /// The buttons that fit this session right now.
   Widget _actions(ScheduledSession session, Student? peer) {
     final isParticipant = session.participantUids.contains(widget.currentUid);
     final expired = session.isExpiredAt(DateTime.now());
@@ -817,12 +861,14 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
       return Center(child: CircularProgressIndicator(color: AppColors.accent));
     }
 
+    // The buttons wrap to the next line when needed
     return Wrap(
       alignment: WrapAlignment.end,
       spacing: 8,
       runSpacing: 8,
       children: [
         if (canJoin)
+          // "Start session call" button, from 10 minutes before the start
           ElevatedButton.icon(
             key: const ValueKey('joinSessionCallButton'),
             onPressed: () => showCallOptions(
@@ -838,6 +884,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             label: const Text('Start session call'),
           ),
         if (canBookAgain)
+          // "Book again" button, for a past session
           OutlinedButton.icon(
             key: const ValueKey('bookAgainButton'),
             onPressed: widget.onBookAgain,
@@ -845,6 +892,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             label: const Text('Book again'),
           ),
         if (canRate)
+          // "Rate Session" or "View Rating" button
           ElevatedButton.icon(
             key: const ValueKey('rateSessionButton'),
             onPressed: () => widget.onRate(peer),
@@ -858,12 +906,14 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             ),
           ),
         if (canManageAccepted)
+          // "Reschedule" button
           OutlinedButton(
             key: const ValueKey('rescheduleSessionButton'),
             onPressed: widget.onReschedule,
             child: const Text('Reschedule'),
           ),
         if (canDecline || canManageAccepted)
+          // "Cancel session" or "Decline" button
           TextButton(
             key: ValueKey(
               canManageAccepted
@@ -879,6 +929,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
             child: Text(canManageAccepted ? 'Cancel session' : 'Decline'),
           ),
         if (canAccept)
+          // "Accept" button
           ElevatedButton(
             key: const ValueKey('acceptSessionButton'),
             onPressed: () => _runAction(_SessionAction.accept),
@@ -893,6 +944,7 @@ class _SessionDetailsSheetState extends State<_SessionDetailsSheet> {
   }
 }
 
+/// Bottom sheet to propose a session: date, time, length and notes.
 class _SessionProposalSheet extends StatefulWidget {
   const _SessionProposalSheet({
     required this.service,
@@ -1112,6 +1164,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
     final selectedLocalStart = _selectedLocalStart;
     final clash = _clashFor(selectedLocalStart);
     return SafeArea(
+      // Moves up with the keyboard
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -1119,11 +1172,13 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
           20,
           MediaQuery.viewInsetsOf(context).bottom + 20,
         ),
+        // Scrolls on a small phone
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Title
               Text(
                 key: const ValueKey('sessionProposalTitle'),
                 widget.rescheduledFromSessionId == null
@@ -1136,14 +1191,17 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
               ),
               const SizedBox(height: 6),
+              // The two skills
               Text(
                 '${widget.request.offeredSkill} ↔ ${widget.request.requestedSkill}',
                 style: TextStyle(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 18),
+              // Date and time buttons side by side
               Row(
                 children: [
                   Expanded(
+                    // Date button; opens the calendar
                     child: OutlinedButton.icon(
                       key: const ValueKey('chooseSessionDateButton'),
                       onPressed: _submitting ? null : _pickDate,
@@ -1153,6 +1211,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
+                    // Time button; opens the clock
                     child: OutlinedButton.icon(
                       key: const ValueKey('chooseSessionTimeButton'),
                       onPressed: _submitting ? null : _pickTime,
@@ -1164,11 +1223,13 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               ),
               const SizedBox(height: 4),
               if (resolution.isNonexistent)
+                // Notice when the clock change skips this time
                 Text(
                   'This local time does not exist because the clock moves forward.',
                   style: TextStyle(color: AppColors.error, fontSize: 11),
                 )
               else if (resolution.isAmbiguous) ...[
+                // Notice when the clock change repeats this time
                 Text(
                   'This local time occurs twice. Choose the intended occurrence.',
                   style: TextStyle(
@@ -1177,6 +1238,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                // Lets the user choose which of the two is meant
                 DropdownButtonFormField<int>(
                   key: const ValueKey('sessionTimeOccurrenceDropdown'),
                   value: _selectedOccurrenceIndex,
@@ -1208,6 +1270,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                         },
                 ),
               ] else
+                // Which time zone is used
                 Text(
                   'Times are shown in your time zone: '
                   '${_timeZoneLabel(selectedLocalStart!.toLocal())}. '
@@ -1220,6 +1283,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
               if (resolution.isAmbiguous && selectedLocalStart != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
+                  // The chosen occurrence
                   child: Text(
                     'Selected: ${_timeZoneLabel(selectedLocalStart.toLocal())}. '
                     'Your partner sees it in their time zone.',
@@ -1231,10 +1295,12 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
               if (clash != null) ...[
                 const SizedBox(height: 8),
+                // Warning when this overlaps another session
                 Row(
                   key: const ValueKey('doubleBookingWarning'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Warning icon
                     Icon(
                       Icons.event_busy_outlined,
                       color: AppColors.error,
@@ -1243,6 +1309,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
+                      // Warning text
                       child: Text(
                         _clashMessage(clash),
                         style: TextStyle(
@@ -1255,6 +1322,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 ),
               ],
               const SizedBox(height: 14),
+              // Drop-down for the length
               DropdownButtonFormField<int>(
                 key: const ValueKey('sessionDurationDropdown'),
                 value: _durationMinutes,
@@ -1278,6 +1346,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                       },
               ),
               const SizedBox(height: 14),
+              // Notes (optional)
               TextField(
                 key: const ValueKey('sessionNotesInput'),
                 controller: _notesController,
@@ -1295,8 +1364,10 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
                 Text(_error!, style: TextStyle(color: AppColors.error)),
               ],
               const SizedBox(height: 12),
+              // Cancel and Send buttons
               Row(
                 children: [
+                  // "Cancel" button
                   TextButton(
                     key: const ValueKey('cancelSessionProposalButton'),
                     onPressed: _submitting
@@ -1324,6 +1395,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
       '${_timeLabel(clash.startsAt)} (${clash.durationMinutes} min). '
       'Pick another time or a shorter length.';
 
+  /// "Send proposal" button.
   Widget _submitButton() {
     return Column(
       children: [
@@ -1332,6 +1404,7 @@ class _SessionProposalSheetState extends State<_SessionProposalSheet> {
           child: ElevatedButton.icon(
             key: const ValueKey('submitSessionProposalButton'),
             onPressed: _submitting ? null : _submit,
+            // Spinner while sending, otherwise the send icon
             icon: _submitting
                 ? SizedBox(
                     width: 18,
@@ -1405,6 +1478,7 @@ String _timeZoneLabel(DateTime value) {
   return '${value.timeZoneName} (UTC$sign$hours:$minutes)';
 }
 
+/// Thrown when a session would overlap an accepted one.
 class _DoubleBookingException implements Exception {
   const _DoubleBookingException(this.message);
 

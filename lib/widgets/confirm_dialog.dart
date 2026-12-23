@@ -15,6 +15,7 @@ Future<bool> showConfirmDialog(
 }) async {
   final confirmed = await showDialog<bool>(
     context: context,
+    // The pop-up
     builder: (dialogContext) => AlertDialog(
       icon: Icon(
         icon,
@@ -24,11 +25,13 @@ Future<bool> showConfirmDialog(
       title: Text(title),
       content: Text(message),
       actions: [
+        // "Cancel" button
         TextButton(
           key: const ValueKey('confirmDialogCancel'),
           onPressed: () => Navigator.pop(dialogContext, false),
           child: Text(cancelLabel),
         ),
+        // Confirm button; red when something is deleted
         ElevatedButton(
           key: const ValueKey('confirmDialogConfirm'),
           style: destructive

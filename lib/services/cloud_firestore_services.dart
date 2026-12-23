@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, listEquals, visibleForTesting;
 
+import '../models/account_state.dart';
 import '../models/chat_attachment.dart';
 import '../models/conversation.dart';
 import '../models/message.dart';
@@ -12,6 +13,7 @@ import '../models/session_rating.dart';
 import '../models/student.dart';
 import '../models/swap_request.dart';
 import '../utils/skill_names.dart';
+import 'presence.dart';
 import 'push_sender.dart';
 
 class LegacyProfileMigrationPlan {
@@ -1280,7 +1282,7 @@ class CloudFirestoreService {
   ).set({'online': online, 'lastSeen': FieldValue.serverTimestamp()});
 
   /// Visible only between connected students.
-  Stream<({bool online, DateTime lastSeen})?> watchPresence(String uid) =>
+  Stream<PresenceValue?> watchPresence(String uid) =>
       _presence(uid).snapshots().map((snapshot) {
         final data = snapshot.data();
         final lastSeen = data?['lastSeen'];
@@ -1289,16 +1291,48 @@ class CloudFirestoreService {
             : null;
       });
 
-  /// When this student last opened their notifications, on any device.
-  Stream<DateTime?> watchNotificationsSeenAt() =>
-      _users.doc(_requireAuthenticatedUid()).snapshots().map((snapshot) {
-        final value = snapshot.data()?['notificationsSeenAt'];
-        return value is Timestamp ? value.toDate() : null;
-      });
+  /// What this student has seen, cleared and deleted, on any device.
+  Stream<AccountState> watchAccountState() => _users
+      .doc(_requireAuthenticatedUid())
+      .snapshots()
+      .map(
+        (snapshot) => AccountState.fromFirestore(snapshot.data() ?? const {}),
+      );
 
   Future<void> markNotificationsSeen() =>
       _users.doc(_requireAuthenticatedUid()).set({
         'notificationsSeenAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+  /// Removes one notification from this student's list.
+  Future<void> dismissNotification(String id) =>
+      _users.doc(_requireAuthenticatedUid()).set({
+        'dismissedNotifications': FieldValue.arrayUnion([id]),
+      }, SetOptions(merge: true));
+
+  /// Undo for [dismissNotification].
+  Future<void> restoreNotification(String id) =>
+      _users.doc(_requireAuthenticatedUid()).set({
+        'dismissedNotifications': FieldValue.arrayRemove([id]),
+      }, SetOptions(merge: true));
+
+  /// Removes every notification up to now. Later ones still appear.
+  Future<void> clearNotifications() =>
+      _users.doc(_requireAuthenticatedUid()).set({
+        'notificationsClearedAt': FieldValue.serverTimestamp(),
+        // The time already covers these, so the list can start again.
+        'dismissedNotifications': <String>[],
+      }, SetOptions(merge: true));
+
+  /// Deletes a chat for this student only: its messages up to now are hidden
+  /// on all their devices. The other student keeps the chat, and a new message
+  /// brings it back without the old ones.
+  Future<void> deleteChatForMe(String requestId) =>
+      _users.doc(_requireAuthenticatedUid()).set({
+        'clearedChats': {
+          _validatedDocumentId(requestId, 'requestId'):
+              FieldValue.serverTimestamp(),
+        },
       }, SetOptions(merge: true));
 
   Future<Student> createUserProfile(

@@ -36,7 +36,9 @@ class SafetyActions {
     final reasonController = TextEditingController();
     final submitted = await showDialog<bool>(
       context: context,
+      // Lets the pop-up redraw itself when a reason is chosen
       builder: (dialogContext) => StatefulBuilder(
+        // The "Report" pop-up
         builder: (context, setDialogState) => AlertDialog(
           icon: Icon(
             Icons.flag_outlined,
@@ -49,6 +51,7 @@ class SafetyActions {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Explanation
                 Text(
                   'Reports are private. A SkillSwap admin will review it — '
                   'the student is not told who reported them.',
@@ -58,6 +61,7 @@ class SafetyActions {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // Question above the reasons
                 Text(
                   'What happened?',
                   style: TextStyle(
@@ -66,12 +70,27 @@ class SafetyActions {
                   ),
                 ),
                 const SizedBox(height: 6),
+                // The reasons to choose from
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: SecurityReportCategory.values
                       .map(
                         (cat) => ChoiceChip(
+                          // Always an icon in front, so the chips keep their
+                          // size and nothing moves when another is chosen.
+                          showCheckmark: false,
+                          avatar: Icon(
+                            selectedCategory == cat
+                                ? Icons.check_circle_rounded
+                                : Icons.circle_outlined,
+                            size: 18,
+                            color: selectedCategory == cat
+                                ? Theme.of(
+                                    context,
+                                  ).colorScheme.onSecondaryContainer
+                                : AppColors.textSecondary,
+                          ),
                           label: Text(cat.label),
                           selected: selectedCategory == cat,
                           onSelected: (_) =>
@@ -81,6 +100,7 @@ class SafetyActions {
                       .toList(growable: false),
                 ),
                 const SizedBox(height: 12),
+                // Text box for the details
                 TextField(
                   key: const ValueKey('reportReasonInput'),
                   controller: reasonController,
@@ -101,10 +121,12 @@ class SafetyActions {
             ),
           ),
           actions: [
+            // "Cancel" button
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
+            // "Submit Report" button
             ElevatedButton(
               key: const ValueKey('submitReportButton'),
               style: ElevatedButton.styleFrom(
@@ -179,6 +201,7 @@ class SafetyActions {
     _snack(
       context,
       '${target.name} is blocked.',
+      // "Undo" in the message at the bottom
       action: SnackBarAction(
         label: 'Undo',
         onPressed: () => UserPreferences.instance

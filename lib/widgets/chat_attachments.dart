@@ -14,6 +14,7 @@ import '../utils/friendly_errors.dart';
 import 'chat_video.dart';
 import 'network_photo.dart';
 
+/// Where an attachment comes from.
 enum _Source { gallery, camera, video, recordVideo, document }
 
 void _showError(BuildContext context, String message) {
@@ -33,6 +34,7 @@ Future<OutgoingMedia?> pickChatMedia(
   BuildContext context, {
   bool camera = false,
 }) async {
+  // One choice in the bottom sheet: icon, title and small text
   Widget option(
     BuildContext sheet,
     _Source source,
@@ -53,6 +55,7 @@ Future<OutgoingMedia?> pickChatMedia(
           context: context,
           backgroundColor: AppColors.surface,
           isScrollControlled: true,
+          // Bottom sheet: photo, camera, video or document
           builder: (sheet) => SafeArea(
             child: SingleChildScrollView(
               child: Column(
@@ -88,6 +91,7 @@ Future<OutgoingMedia?> pickChatMedia(
                     'Document',
                     'Word, PDF, PowerPoint, Excel or text, up to 10 MB',
                   ),
+                  // "Cancel" row
                   ListTile(
                     leading: const Icon(Icons.close_rounded),
                     title: const Text('Cancel'),
@@ -137,6 +141,7 @@ Future<OutgoingMedia?> pickChatMedia(
   Duration? length;
   final confirmed = await showDialog<bool>(
     context: context,
+    // Preview before sending
     builder: (dialog) => AlertDialog(
       title: Text(switch (chosen.kind) {
         AttachmentKind.image => 'Send this photo?',
@@ -149,6 +154,7 @@ Future<OutgoingMedia?> pickChatMedia(
               height: 340,
               child: Column(
                 children: [
+                  // The video, playable before it is sent
                   Expanded(
                     child: ChatVideoPlayer(
                       open: () async => localVideo(videoPath!),
@@ -162,6 +168,7 @@ Future<OutgoingMedia?> pickChatMedia(
           : chosen.kind == AttachmentKind.image
           ? ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),
+              // The photo, made to fit
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.memory(
@@ -172,12 +179,15 @@ Future<OutgoingMedia?> pickChatMedia(
                 ),
               ),
             )
+          // Name and size of a document
           : Text('${chosen.name}\n${formatBytes(chosen.size)}'),
       actions: [
+        // "Cancel" button
         TextButton(
           onPressed: () => Navigator.pop(dialog, false),
           child: const Text('Cancel'),
         ),
+        // "Send" button
         ElevatedButton(
           key: const ValueKey('confirmSendAttachment'),
           onPressed: () => Navigator.pop(dialog, true),
@@ -302,6 +312,7 @@ class AttachmentView extends StatelessWidget {
   };
 }
 
+/// A photo in the chat. Tapping it opens it full size.
 class _ImageAttachment extends StatelessWidget {
   const _ImageAttachment(this.attachment, this.media);
 
@@ -312,10 +323,12 @@ class _ImageAttachment extends StatelessWidget {
     showDialog<void>(
       context: context,
       useSafeArea: false,
+      // The full-size page
       builder: (dialog) => Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: Colors.black,
+          // Close button
           leading: IconButton(
             tooltip: 'Close photo',
             icon: const Icon(Icons.close_rounded),
@@ -331,6 +344,7 @@ class _ImageAttachment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = media.photoUrl(attachment);
+    // The small photo inside the bubble
     return SizedBox(
       width: 230,
       height: 190,
@@ -341,6 +355,7 @@ class _ImageAttachment extends StatelessWidget {
         excludeSemantics: true,
         child: GestureDetector(
           onTap: () => _open(context),
+          // Rounded corners
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: url == null
@@ -352,6 +367,7 @@ class _ImageAttachment extends StatelessWidget {
                     loading: const Center(child: CircularProgressIndicator()),
                     // Opening it tries again and explains the problem.
                     fallback: Center(
+                      // Text when the photo could not be loaded
                       child: Text(
                         'Photo not loaded. Tap to try again.',
                         textAlign: TextAlign.center,
@@ -366,6 +382,7 @@ class _ImageAttachment extends StatelessWidget {
   }
 }
 
+/// The full photo; pinch to zoom.
 class _FullPhoto extends StatelessWidget {
   const _FullPhoto(this.attachment, this.media);
 
@@ -400,9 +417,11 @@ class _PhotoBytesState extends State<_PhotoBytes> {
     builder: (context, snapshot) {
       final bytes = snapshot.data;
       if (bytes != null) {
+        // The photo
         return Image.memory(bytes, fit: widget.fit, semanticLabel: 'Photo');
       }
       if (snapshot.hasError) {
+        // "Retry" button
         return TextButton.icon(
           onPressed: () => setState(() {
             _bytes = widget.media.imageBytes(widget.attachment);
@@ -411,6 +430,7 @@ class _PhotoBytesState extends State<_PhotoBytes> {
           label: const Text('Photo not loaded. Retry'),
         );
       }
+      // Loading circle
       return const Center(
         child: CircularProgressIndicator(semanticsLabel: 'Loading photo'),
       );
@@ -430,10 +450,12 @@ class _VideoAttachment extends StatelessWidget {
     showDialog<void>(
       context: context,
       useSafeArea: false,
+      // The page that plays the video
       builder: (dialog) => Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: Colors.black,
+          // Close button
           leading: IconButton(
             tooltip: 'Close video',
             icon: const Icon(Icons.close_rounded),
@@ -443,11 +465,13 @@ class _VideoAttachment extends StatelessWidget {
         ),
         body: SafeArea(
           child: Center(
+            // The player
             child: ChatVideoPlayer(
               autoPlay: true,
               open: () async =>
                   remoteVideo(await media.downloadUrl(attachment)),
               failure: Builder(
+                // Fallback when this device cannot play it
                 builder: (context) => TextButton.icon(
                   onPressed: () => openAttachment(context, attachment, media),
                   icon: const Icon(Icons.open_in_new_rounded),
@@ -476,6 +500,7 @@ class _VideoAttachment extends StatelessWidget {
       child: Material(
         color: Colors.black45,
         borderRadius: BorderRadius.circular(12),
+        // Dark box with a play icon and the length
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () => _open(context),
@@ -485,12 +510,14 @@ class _VideoAttachment extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Play icon
                 Icon(
                   Icons.play_circle_outline_rounded,
                   color: AppColors.textPrimary,
                   size: 52,
                 ),
                 const SizedBox(height: 6),
+                // "Video" with length and size
                 Text(
                   'Video · $details',
                   style: TextStyle(
@@ -507,6 +534,7 @@ class _VideoAttachment extends StatelessWidget {
   }
 }
 
+/// A voice message: play button, progress line and time.
 class _VoiceAttachment extends StatefulWidget {
   const _VoiceAttachment(this.attachment, this.media);
 
@@ -618,11 +646,13 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Play / Pause button
         IconButton(
           tooltip: _isPlaying ? 'Pause voice message' : 'Play voice message',
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: _toggle,
           icon: _loading
+              // Spinner while loading
               ? SizedBox(
                   width: 20,
                   height: 20,
@@ -640,6 +670,7 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
         Flexible(
           child: SizedBox(
             width: 120,
+            // Progress line
             child: LinearProgressIndicator(
               value: total == 0
                   ? 0
@@ -650,6 +681,7 @@ class _VoiceAttachmentState extends State<_VoiceAttachment> {
           ),
         ),
         const SizedBox(width: 10),
+        // Time played, or the full length
         Text(
           showPosition
               ? formatLength(_position)
@@ -683,6 +715,7 @@ Future<void> openAttachment(
   }
 }
 
+/// A document: icon, name and size. Tapping it downloads the file.
 class _FileAttachment extends StatelessWidget {
   const _FileAttachment(this.attachment, this.media);
 
@@ -703,9 +736,11 @@ class _FileAttachment extends StatelessWidget {
       onTap: () => _open(context),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
+        // Icon, then name and size
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // File icon
             Icon(
               Icons.description_outlined,
               color: AppColors.textPrimary,
@@ -717,6 +752,7 @@ class _FileAttachment extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // File name
                   Text(
                     attachment.name,
                     maxLines: 2,
@@ -727,6 +763,7 @@ class _FileAttachment extends StatelessWidget {
                       fontSize: 13.5,
                     ),
                   ),
+                  // File size
                   Text(
                     '${attachment.sizeLabel} · Tap to download',
                     style: TextStyle(

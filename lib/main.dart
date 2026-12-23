@@ -8,6 +8,7 @@ import 'firebase_options.dart';
 import 'screens/account_screen.dart';
 import 'screens/admin_dashboard_screen.dart';
 import 'screens/legal_screen.dart';
+import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
@@ -79,6 +80,7 @@ const _reopenable = {
   '/my-profile',
   '/edit-profile',
   '/account',
+  '/settings',
   '/admin',
 };
 
@@ -129,6 +131,7 @@ class _SkillSwapAppState extends State<SkillSwapApp>
 
   @override
   Widget build(BuildContext context) {
+    // The app itself: title, colours, first screen and all routes
     return MaterialApp(
       title: 'SkillSwap',
       navigatorKey: appNavigatorKey,
@@ -148,6 +151,7 @@ class _SkillSwapAppState extends State<SkillSwapApp>
         final name = Uri.tryParse(address)?.path;
         return [
           switch (name) {
+            // Legal pages open without signing in
             '/privacy' => MaterialPageRoute<void>(
               settings: RouteSettings(name: name),
               builder: (_) => const PageFrame(child: LegalScreen.privacy()),
@@ -156,6 +160,7 @@ class _SkillSwapAppState extends State<SkillSwapApp>
               settings: RouteSettings(name: name),
               builder: (_) => const PageFrame(child: LegalScreen.terms()),
             ),
+            // Any other address: restore the sign-in, then open that page
             _ => MaterialPageRoute<void>(
               settings: const RouteSettings(name: '/'),
               builder: (_) => PageFrame(
@@ -171,11 +176,20 @@ class _SkillSwapAppState extends State<SkillSwapApp>
 
       // Navigation: Named routes connecting all screens
       routes: PageFrame.all({
+        // Splash: first screen of the app
         '/': (context) => SplashScreen(sessionRestorer: sessionRestorer),
+        // Login and sign up
         '/login': (context) => const LoginScreen(),
+        // Privacy policy
         '/privacy': (context) => const LegalScreen.privacy(),
+        // Terms of use
         '/terms': (context) => const LegalScreen.terms(),
+        // Account & Privacy
         '/account': (context) => const VerifiedUserGate(child: AccountScreen()),
+        // Settings: change email and password
+        '/settings': (context) =>
+            const VerifiedUserGate(child: SettingsScreen()),
+        // Email verification
         '/verify-email': (context) {
           final arguments = ModalRoute.of(context)?.settings.arguments;
           final values = arguments is Map ? arguments : const {};
@@ -184,14 +198,20 @@ class _SkillSwapAppState extends State<SkillSwapApp>
             initialMessage: values['initialMessage'] as String?,
           );
         },
+        // Home
         '/home': (context) => const VerifiedUserGate(child: HomeScreen()),
+        // Search
         '/search': (context) => const VerifiedUserGate(child: SearchScreen()),
+        // Profile of another student
         '/student-detail': (context) =>
             const VerifiedUserGate(child: StudentDetailScreen()),
+        // Your own profile
         '/my-profile': (context) => const VerifiedUserGate(
           child: StudentDetailScreen(isMyProfile: true),
         ),
+        // Matches
         '/match': (context) => const VerifiedUserGate(child: MatchingScreen()),
+        // One chat
         '/chat': (context) {
           final arguments = ModalRoute.of(context)?.settings.arguments;
           return VerifiedUserGate(
@@ -200,9 +220,12 @@ class _SkillSwapAppState extends State<SkillSwapApp>
             ),
           );
         },
+        // Send a swap request
         '/request': (context) => const VerifiedUserGate(child: RequestScreen()),
+        // My requests: incoming and outgoing
         '/swap-requests': (context) =>
             const VerifiedUserGate(child: SwapRequestsScreen()),
+        // Sessions
         '/schedule': (context) {
           final arguments = ModalRoute.of(context)?.settings.arguments;
           return VerifiedUserGate(
@@ -211,10 +234,13 @@ class _SkillSwapAppState extends State<SkillSwapApp>
             ),
           );
         },
+        // List of chats
         '/messages': (context) =>
             const VerifiedUserGate(child: MessagesScreen()),
+        // Notifications
         '/notifications': (context) =>
             const VerifiedUserGate(child: NotificationsScreen()),
+        // Rate a partner
         '/rating': (context) {
           final arguments = ModalRoute.of(context)?.settings.arguments;
           return VerifiedUserGate(
@@ -223,12 +249,16 @@ class _SkillSwapAppState extends State<SkillSwapApp>
             ),
           );
         },
+        // Favorites
         '/favorites': (context) =>
             const VerifiedUserGate(child: FavoritesScreen()),
+        // Edit profile
         '/edit-profile': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
+        // Old address of the edit page, kept so it still works
         '/add-skill': (context) =>
             const VerifiedUserGate(child: EditProfileScreen()),
+        // Admin dashboard; the screen checks for admin rights itself
         '/admin': (context) =>
             const VerifiedUserGate(child: AdminDashboardScreen()),
       }),

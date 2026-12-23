@@ -4,10 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skill_swap/models/account_state.dart';
 import 'package:skill_swap/models/conversation.dart';
 import 'package:skill_swap/models/message.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/screens/chat_screen.dart';
+import 'package:skill_swap/services/app_activity.dart';
 import 'package:skill_swap/services/cloud_firestore_services.dart';
 
 class _FakeFirebaseAuth implements FirebaseAuth {
@@ -464,5 +466,27 @@ void main() {
     await pumpUi(tester);
     expect(service.markedRead, 1);
     expect(find.bySemanticsLabel(RegExp('Read')), findsOneWidget);
+  });
+
+  testWidgets('messages from before the chat was deleted stay hidden', (
+    tester,
+  ) async {
+    final activity = AppActivity.instance;
+    activity.updateAccountState(
+      AccountState(
+        clearedChats: {'accepted-request': DateTime.utc(2026, 1, 2, 9, 10)},
+      ),
+    );
+    addTearDown(() => activity.reset(null));
+    final service = createService();
+    await openChat(tester, service);
+    await pumpUi(tester);
+    service.messages.add([
+      message(id: 'old', senderUid: 'other-uid', text: 'Before', minute: 5),
+      message(id: 'new', senderUid: 'other-uid', text: 'After', minute: 15),
+    ]);
+    await pumpUi(tester);
+    expect(find.textContaining('Before'), findsNothing);
+    expect(find.textContaining('After'), findsOneWidget);
   });
 }

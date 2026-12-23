@@ -9,6 +9,7 @@ import '../services/firebase_auth_service.dart';
 import '../theme/colors.dart';
 import '../widgets/page_frame.dart';
 
+/// Shown after sign-up until the link in the email has been opened.
 class EmailVerificationScreen extends StatefulWidget {
   const EmailVerificationScreen({
     super.key,
@@ -155,9 +156,12 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     final email = _user?.email ?? 'your email address';
+    // The whole page
     return Scaffold(
+      // Top bar
       appBar: AppBar(
         title: const Text('Verify your email'),
+        // Sign out icon in the top left
         leading: IconButton(
           tooltip: 'Sign out',
           icon: const Icon(Icons.logout),
@@ -170,6 +174,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
             padding: const EdgeInsets.all(PageFrame.margin),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: PageFrame.maxWidth),
+              // Card in the middle of the page
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -180,12 +185,14 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Email icon
                     Icon(
                       Icons.mark_email_unread_outlined,
                       color: AppColors.primary,
                       size: 56,
                     ),
                     const SizedBox(height: 20),
+                    // Heading
                     Text(
                       'Check your inbox',
                       textAlign: TextAlign.center,
@@ -196,6 +203,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    // Instructions with the email address
                     Text(
                       'Verify $email to set up your profile and continue. Check your inbox, or request a new verification email below.',
                       textAlign: TextAlign.center,
@@ -206,6 +214,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                     ),
                     if (_message != null) ...[
                       const SizedBox(height: 18),
+                      // Result of the last action, red for a problem
                       Text(
                         _message!,
                         key: const ValueKey('verificationMessage'),
@@ -218,11 +227,13 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
+                    // "I have verified my email" button, full width
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         key: const ValueKey('checkVerificationButton'),
                         onPressed: _isChecking ? null : _checkVerification,
+                        // Spinner while checking
                         icon: _isChecking
                             ? const SizedBox(
                                 width: 18,
@@ -232,6 +243,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                                 ),
                               )
                             : const Icon(Icons.refresh),
+                        // Button text
                         label: Text(
                           _isChecking
                               ? 'Checking...'
@@ -240,6 +252,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    // "Resend verification email" button; it waits 60 seconds
+                    // between emails
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
@@ -248,6 +262,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                             ? null
                             : _resend,
                         icon: const Icon(Icons.send_outlined),
+                        // Button text, with the seconds left
                         label: Text(
                           _isSending
                               ? 'Sending...'

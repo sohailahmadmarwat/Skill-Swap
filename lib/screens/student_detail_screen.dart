@@ -192,8 +192,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
         ? '${summary.formattedAverage} (${summary.count})'
         : student.ratingLabel;
 
+    // The whole page
     return Scaffold(
+      // Top bar with back arrow, title and the ⋮ menu
       appBar: AppBar(
+        // Back arrow
         leading: IconButton(
           tooltip: 'Back',
           icon: const Icon(Icons.arrow_back),
@@ -204,6 +207,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       ),
       // Your own profile is the fourth tab, so it keeps the tab bar.
       bottomNavigationBar: isMe ? const AppBottomNav(current: 3) : null,
+      // Scrolls when the profile is long
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -212,6 +216,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
+                // Cover photo
                 ProfileCover(
                   coverPhoto: student.coverPhoto,
                   height: 140,
@@ -220,6 +225,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                       Positioned(
                         right: 20,
                         bottom: 10,
+                        // Faint icon as decoration
                         child: Icon(
                           Icons.landscape_rounded,
                           size: 110,
@@ -227,6 +233,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         ),
                       ),
                       if (isMe)
+                        // "Change Cover" button, only on your own profile
                         Positioned(
                           right: 12,
                           bottom: 2,
@@ -239,6 +246,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                   ? null
                                   : _changeCoverPhoto,
                               child: TapArea(
+                                // Dark rounded background of the button
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
@@ -257,6 +265,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       if (_isUploadingCover)
+                                        // Spinner while the photo is uploading
                                         SizedBox(
                                           width: 14,
                                           height: 14,
@@ -266,12 +275,14 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                           ),
                                         )
                                       else
+                                        // Camera icon
                                         Icon(
                                           Icons.photo_camera_outlined,
                                           color: AppColors.primary,
                                           size: 15,
                                         ),
                                       const SizedBox(width: 6),
+                                      // Button text
                                       Text(
                                         _isUploadingCover
                                             ? 'Uploading...'
@@ -292,6 +303,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     ],
                   ),
                 ),
+                // Profile photo, half over the cover
                 Positioned(
                   bottom: -46,
                   child: UserAvatar(
@@ -314,6 +326,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               ),
             ),
             const SizedBox(height: 4),
+            // Department
             Text(
               student.department,
               style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
@@ -321,6 +334,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             const SizedBox(height: 12),
 
             if (student.bio.trim().isNotEmpty)
+              // Bio
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: PageFrame.margin,
@@ -340,6 +354,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             // Stats Counter Row
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: PageFrame.margin),
+              // Card with the numbers
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: AppColors.card(radius: 16),
@@ -347,8 +362,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _buildStatItem('${teachList.length}', 'Can Teach'),
+                    // Thin line between two numbers
                     Container(height: 30, width: 1, color: AppColors.border),
                     _buildStatItem('${learnList.length}', 'Wants to Learn'),
+                    // Thin line between two numbers
                     Container(height: 30, width: 1, color: AppColors.border),
                     _buildStatItem(ratingDisplay, 'Rating'),
                   ],
@@ -357,6 +374,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             ),
             const SizedBox(height: 22),
 
+            // Skills they can teach
             _buildSkillsSection(
               title: isMe ? 'Skills I Can Teach' : 'Skills They Can Teach',
               skills: teachList,
@@ -365,6 +383,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             ),
             const SizedBox(height: 18),
 
+            // Skills they want to learn
             _buildSkillsSection(
               title: isMe
                   ? 'Skills I Want to Learn'
@@ -374,6 +393,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               showAdd: isMe,
             ),
 
+            // Reviews from other students
             if (_ratings.isNotEmpty) ...[
               const SizedBox(height: 22),
               _buildReviewsSection(),
@@ -384,6 +404,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: PageFrame.margin),
               child: isMe
+                  // Own profile: the edit button
                   ? Column(
                       children: [
                         Container(
@@ -393,6 +414,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             color: AppColors.primary,
                             borderRadius: BorderRadius.circular(14),
                           ),
+                          // "Edit Profile & Skills" button
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               shape: RoundedRectangleBorder(
@@ -410,7 +432,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             },
                             icon: Icon(
                               Icons.edit_rounded,
-                              color: AppColors.textPrimary,
+                              color: AppColors.onPrimary,
                               size: 18,
                             ),
                             label: Text(
@@ -418,16 +440,18 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                color: AppColors.onPrimary,
                               ),
                             ),
                           ),
                         ),
                       ],
                     )
+                  // Another student: block notice, Connect and Rate
                   : Column(
                       children: [
                         if (_prefs.isBlocked(student.id)) ...[
+                          // Notice that you blocked this student
                           Container(
                             key: const ValueKey('blockedBanner'),
                             padding: const EdgeInsets.all(14),
@@ -444,6 +468,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
+                                  // Text of the notice
                                   child: Text(
                                     'You blocked ${student.name}. They are '
                                     'hidden from your lists and cannot get '
@@ -460,6 +485,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           const SizedBox(height: 10),
                           SizedBox(
                             width: double.infinity,
+                            // "Unblock" button
                             child: OutlinedButton.icon(
                               key: const ValueKey('unblockButton'),
                               onPressed: () =>
@@ -478,6 +504,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             firestoreService: widget.firestoreService,
                           ),
                         if (!_prefs.isBlocked(student.id))
+                          // Rate button, only after an accepted swap
                           ListenableBuilder(
                             listenable: AppActivity.instance,
                             builder: (context, _) {
@@ -496,6 +523,8 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                 child: SizedBox(
                                   width: double.infinity,
                                   height: 48,
+                                  // "Rate ..." or "Rated 5/5 · View Rating"
+                                  // button
                                   child: OutlinedButton.icon(
                                     key: const ValueKey(
                                       'profileRateStudentButton',
@@ -535,6 +564,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     );
   }
 
+  /// The ⋮ menu. It differs for your own profile and someone else's.
   Widget _menu(
     Student student, {
     required bool isMe,
@@ -575,24 +605,29 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     },
     itemBuilder: (context) => isMe
         ? [
+            // Own profile: change the cover
             const PopupMenuItem(
               value: 'cover',
               child: Text('Change Cover Photo'),
             ),
+            // Own profile: edit
             const PopupMenuItem(
               value: 'edit',
               child: Text('Edit Profile & Skills'),
             ),
+            // Own profile: requests
             const PopupMenuItem(
               value: 'requests',
               child: Text('My Swap Requests'),
             ),
+            // Own profile: sessions
             const PopupMenuItem(value: 'sessions', child: Text('My Sessions')),
           ]
         : [
             if (AppActivity.instance.relationWith(student.id) ==
                     Relation.connected &&
                 !_prefs.isBlocked(student.id))
+              // "Rate Student", only when connected
               PopupMenuItem(
                 key: const ValueKey('profileRateMenuItem'),
                 value: 'rate',
@@ -604,6 +639,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   title: const Text('Rate Student'),
                 ),
               ),
+            // "Check Mutual Match"
             const PopupMenuItem(
               value: 'match',
               child: ListTile(
@@ -611,6 +647,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 title: Text('Check Mutual Match'),
               ),
             ),
+            // "Report Student"
             const PopupMenuItem(
               value: 'report',
               child: ListTile(
@@ -618,6 +655,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 title: Text('Report Student'),
               ),
             ),
+            // "Block Student" or "Unblock Student"
             PopupMenuItem(
               key: const ValueKey('blockMenuItem'),
               value: _prefs.isBlocked(student.id) ? 'unblock' : 'block',
@@ -637,6 +675,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           ],
   );
 
+  /// Reviews written after sessions.
   Widget _buildReviewsSection() {
     final visible = _ratings.take(5).toList(growable: false);
     return Padding(
@@ -644,6 +683,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Heading with the number of reviews
           Text(
             'Session Reviews (${_ratings.length})',
             style: TextStyle(
@@ -654,6 +694,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           ),
           const SizedBox(height: 10),
           for (final review in visible)
+            // One review
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 10),
@@ -662,6 +703,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Stars on the left, date on the right
                   Row(
                     children: [
                       for (var i = 0; i < 5; i++)
@@ -673,6 +715,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           size: 16,
                         ),
                       const Spacer(),
+                      // Date
                       Text(
                         '${review.createdAt.toLocal().day.toString().padLeft(2, '0')}/'
                         '${review.createdAt.toLocal().month.toString().padLeft(2, '0')}/'
@@ -687,6 +730,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   if (review.comment != null &&
                       review.comment!.trim().isNotEmpty) ...[
                     const SizedBox(height: 8),
+                    // Written comment
                     Text(
                       review.comment!,
                       style: TextStyle(
@@ -704,9 +748,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     );
   }
 
+  /// One number with a label below, such as "4.5 (2)" and "Rating".
   Widget _buildStatItem(String value, String label) {
     return Column(
       children: [
+        // The number
         Text(
           value,
           style: TextStyle(
@@ -716,6 +762,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           ),
         ),
         const SizedBox(height: 3),
+        // The label
         Text(
           label,
           style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
@@ -724,6 +771,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     );
   }
 
+  /// A list of skills with a heading, used for teaching and learning.
   Widget _buildSkillsSection({
     required String title,
     required List<String> skills,
@@ -735,9 +783,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Heading and, on your own profile, a plus button
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              // Heading
               Text(
                 title,
                 style: TextStyle(
@@ -747,6 +797,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 ),
               ),
               if (showAdd)
+                // Round plus button that opens Edit Profile
                 Tooltip(
                   message: 'Edit skills',
                   child: InkWell(
@@ -771,6 +822,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           ),
           const SizedBox(height: 10),
           if (skills.isEmpty)
+            // Text when there are no skills
             Text(
               showAdd
                   ? 'Add your skills to get matches.'
@@ -782,6 +834,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               spacing: 8,
               runSpacing: 8,
               children: skills.map((skill) {
+                // One skill
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,

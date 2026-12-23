@@ -4,6 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import 'cloud_firestore_services.dart';
 
+/// Whether a student has the app open, and when they last did.
+typedef PresenceValue = ({bool online, DateTime lastSeen});
+
 /// Tells connected students when this one is using the app.
 class Presence with WidgetsBindingObserver {
   Presence._();
@@ -33,7 +36,7 @@ class Presence with WidgetsBindingObserver {
     await _save(online: false);
   }
 
-  static bool isOnline(({bool online, DateTime lastSeen})? value) =>
+  static bool isOnline(PresenceValue? value) =>
       value != null &&
       value.online &&
       DateTime.now().difference(value.lastSeen) <

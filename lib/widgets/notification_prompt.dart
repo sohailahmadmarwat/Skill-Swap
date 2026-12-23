@@ -42,6 +42,7 @@ class NotificationPrompt extends StatelessWidget {
   const NotificationPrompt({super.key});
 
   @override
+  // Card on Home that offers notifications
   Widget build(BuildContext context) => Container(
     key: const ValueKey('notificationPrompt'),
     margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -50,11 +51,13 @@ class NotificationPrompt extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Bell icon and text
         Row(
           children: [
             Icon(Icons.notifications_active_outlined, color: AppColors.primary),
             const SizedBox(width: 10),
             Expanded(
+              // Text
               child: Text(
                 'Know when someone replies, messages or calls you.',
                 style: TextStyle(color: AppColors.textPrimary, height: 1.35),
@@ -62,13 +65,16 @@ class NotificationPrompt extends StatelessWidget {
             ),
           ],
         ),
+        // The two buttons
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
+            // "Not now" button
             TextButton(
               onPressed: PushNotifications.instance.dismissSuggestion,
               child: const Text('Not now'),
             ),
+            // "Turn on" button
             TextButton(
               onPressed: () => setNotifications(context, enabled: true),
               child: const Text('Turn on'),

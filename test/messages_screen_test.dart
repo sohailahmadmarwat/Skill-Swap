@@ -8,6 +8,7 @@ import 'package:skill_swap/models/conversation.dart';
 import 'package:skill_swap/models/message.dart';
 import 'package:skill_swap/models/student.dart';
 import 'package:skill_swap/screens/messages_screen.dart';
+import 'package:skill_swap/services/app_activity.dart';
 import 'package:skill_swap/services/cloud_firestore_services.dart';
 
 class _FakeFirebaseAuth implements FirebaseAuth {
@@ -43,6 +44,13 @@ class _FakeMessagesService extends CloudFirestoreService {
   int conversationWatchCalls = 0;
   final List<String> lastMessageReads = [];
   final List<String> profileLookups = [];
+  final List<String> deleted = [];
+  final List<String> markedRead = [];
+  Object? deleteError;
+  final presence =
+      StreamController<({bool online, DateTime lastSeen})?>.broadcast(
+        sync: true,
+      );
   Object? profileError;
 
   @override
@@ -74,7 +82,24 @@ class _FakeMessagesService extends CloudFirestoreService {
     return profiles[uid];
   }
 
-  Future<void> close() => conversations.close();
+  @override
+  Future<void> deleteChatForMe(String requestId) async {
+    if (deleteError != null) throw deleteError!;
+    deleted.add(requestId);
+  }
+
+  @override
+  Future<void> markConversationRead(String requestId) async =>
+      markedRead.add(requestId);
+
+  @override
+  Stream<({bool online, DateTime lastSeen})?> watchPresence(String uid) =>
+      presence.stream;
+
+  Future<void> close() async {
+    await conversations.close();
+    await presence.close();
+  }
 }
 
 const publicStudent = Student(
@@ -92,6 +117,9 @@ Conversation conversation({
   List<String> participants = const ['current-uid', 'other-uid'],
   String? text,
   int unread = 0,
+  String sender = 'other-uid',
+  DateTime? updatedAt,
+  DateTime? readAt,
 }) {
   final now = DateTime.utc(2026, 1, 2, 9);
   return Conversation(
@@ -99,10 +127,11 @@ Conversation conversation({
     requestId: id,
     participantUids: participants,
     createdAt: now,
-    updatedAt: now,
+    updatedAt: updatedAt ?? now,
+    readAt: {'other-uid': ?readAt},
     lastMessage: text == null
         ? null
-        : (id: 'message-1', senderUid: 'other-uid', text: text),
+        : (id: 'message-1', senderUid: sender, text: text),
     unread: {'current-uid': unread},
   );
 }
@@ -143,6 +172,7 @@ void main() {
   }
 
   setUp(() {
+    AppActivity.instance.reset(null);
     services.clear();
   });
 
@@ -222,5 +252,93 @@ void main() {
     expect(service.lastMessageReads, ['accepted-request']);
     expect(find.text('Student unavailable'), findsOneWidget);
     expect(find.textContaining('From before'), findsOneWidget);
+  });
+
+  Future<void> holdAndDelete(WidgetTester tester) async {
+    await tester.longPress(find.text('Public Student'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deleteChatOption')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('holding a chat deletes it until something new arrives', (
+    tester,
+  ) async {
+    final service = createService();
+    await openScreen(tester, service);
+    service.conversations.add([conversation(text: 'Old words', unread: 2)]);
+    await pumpUi(tester);
+
+    // Cancel keeps it.
+    await holdAndDelete(tester);
+    await tester.tap(find.byKey(const ValueKey('confirmDialogCancel')));
+    await tester.pumpAndSettle();
+    expect(service.deleted, isEmpty);
+    expect(find.text('Public Student'), findsOneWidget);
+
+    await holdAndDelete(tester);
+    await tester.tap(find.byKey(const ValueKey('confirmDialogConfirm')));
+    await tester.pumpAndSettle();
+    expect(service.deleted, ['accepted-request']);
+    expect(service.markedRead, ['accepted-request']);
+    expect(find.text('Public Student'), findsNothing);
+    expect(find.text('Chat deleted.'), findsOneWidget);
+
+    service.conversations.add([
+      conversation(
+        text: 'New words',
+        updatedAt: DateTime.now().add(const Duration(minutes: 1)),
+      ),
+    ]);
+    await pumpUi(tester);
+    expect(find.text('Public Student'), findsOneWidget);
+    expect(find.textContaining('New words'), findsOneWidget);
+  });
+
+  testWidgets('a chat that could not be deleted comes back', (tester) async {
+    final service = createService()..deleteError = StateError('offline');
+    await openScreen(tester, service);
+    service.conversations.add([conversation(text: 'Still here')]);
+    await pumpUi(tester);
+    await holdAndDelete(tester);
+    await tester.tap(find.byKey(const ValueKey('confirmDialogConfirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Public Student'), findsOneWidget);
+    expect(find.textContaining('offline'), findsOneWidget);
+  });
+
+  testWidgets('ticks show sent, delivered and read', (tester) async {
+    final service = createService();
+    await openScreen(tester, service);
+    final sentAt = DateTime.now().subtract(const Duration(minutes: 1));
+    service.conversations.add([
+      conversation(text: 'Hi', sender: 'current-uid', updatedAt: sentAt),
+    ]);
+    await pumpUi(tester);
+    expect(find.bySemanticsLabel(RegExp('Sent')), findsOneWidget);
+
+    // Offline since before the message.
+    service.presence.add((
+      online: false,
+      lastSeen: sentAt.subtract(const Duration(hours: 1)),
+    ));
+    await pumpUi(tester);
+    expect(find.byIcon(Icons.done_rounded), findsOneWidget);
+
+    service.presence.add((online: true, lastSeen: DateTime.now()));
+    await pumpUi(tester);
+    expect(find.byIcon(Icons.done_all_rounded), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Delivered')), findsOneWidget);
+
+    service.conversations.add([
+      conversation(
+        text: 'Hi',
+        sender: 'current-uid',
+        updatedAt: sentAt,
+        readAt: DateTime.now(),
+      ),
+    ]);
+    await pumpUi(tester);
+    expect(find.bySemanticsLabel(RegExp('Read')), findsOneWidget);
   });
 }

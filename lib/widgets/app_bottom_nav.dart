@@ -37,6 +37,7 @@ class AppBottomNav extends StatelessWidget {
     ),
     child: ListenableBuilder(
       listenable: AppActivity.instance,
+      // The bar at the bottom of the main screens
       builder: (context, _) => BottomNavigationBar(
         currentIndex: current,
         elevation: 0,
@@ -51,15 +52,18 @@ class AppBottomNav extends StatelessWidget {
         unselectedLabelStyle: const TextStyle(fontSize: 12),
         onTap: (index) => _open(context, index),
         items: [
+          // Tab 1: Home
           const BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
             activeIcon: Icon(Icons.home_filled),
             label: 'Home',
           ),
+          // Tab 2: Search
           const BottomNavigationBarItem(
             icon: Icon(Icons.search_rounded),
             label: 'Search',
           ),
+          // Tab 3: Messages, with the unread number on the icon
           BottomNavigationBarItem(
             icon: CountBadge(
               AppActivity.instance.unreadMessages,
@@ -71,6 +75,7 @@ class AppBottomNav extends StatelessWidget {
             ),
             label: 'Messages',
           ),
+          // Tab 4: Profile
           const BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
             label: 'Profile',

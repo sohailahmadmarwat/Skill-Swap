@@ -85,6 +85,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The whole page
     return Scaffold(
       body: Stack(
         children: [
@@ -92,12 +93,14 @@ class _SplashScreenState extends State<SplashScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return SingleChildScrollView(
+                  // Scrolls on a very small phone
                   physics: const BouncingScrollPhysics(),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,
                     ),
                     child: Center(
+                      // Keeps the page narrow on a wide screen
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
                           maxWidth: PageFrame.maxWidth,
@@ -107,6 +110,8 @@ class _SplashScreenState extends State<SplashScreen> {
                             horizontal: PageFrame.margin,
                             vertical: 20,
                           ),
+                          // Logo, name, slogan, button and status below each
+                          // other
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -125,6 +130,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                 ),
                               ),
                               const SizedBox(height: 16),
+                              // App name
                               Text(
                                 'SkillSwap',
                                 style: TextStyle(
@@ -135,6 +141,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
+                              // Slogan
                               Text(
                                 'Teach what you know. Learn what you want — free for every learner.',
                                 textAlign: TextAlign.center,
@@ -169,6 +176,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                       '/login',
                                     );
                                   },
+                                  // Text and arrow inside the button
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
@@ -177,13 +185,13 @@ class _SplashScreenState extends State<SplashScreen> {
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold,
-                                          color: AppColors.textPrimary,
+                                          color: AppColors.onPrimary,
                                         ),
                                       ),
                                       const SizedBox(width: 8),
                                       Icon(
                                         Icons.arrow_forward_rounded,
-                                        color: AppColors.textPrimary,
+                                        color: AppColors.onPrimary,
                                         size: 20,
                                       ),
                                     ],
@@ -193,9 +201,11 @@ class _SplashScreenState extends State<SplashScreen> {
                               const SizedBox(height: 16),
 
                               if (_checkingSession)
+                                // Shown while the saved sign-in is checked
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
+                                    // Small spinner
                                     SizedBox(
                                       width: 14,
                                       height: 14,
@@ -205,6 +215,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
+                                    // Text next to the spinner
                                     Text(
                                       'Checking your account...',
                                       style: TextStyle(
@@ -215,6 +226,7 @@ class _SplashScreenState extends State<SplashScreen> {
                                   ],
                                 )
                               else
+                                // Short teal line as decoration
                                 Container(
                                   width: 70,
                                   height: 4,

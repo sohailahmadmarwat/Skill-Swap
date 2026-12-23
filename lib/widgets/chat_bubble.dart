@@ -9,6 +9,7 @@ import '../services/chat_media_service.dart';
 import '../theme/colors.dart';
 import '../utils/dates.dart';
 import 'chat_attachments.dart';
+import 'message_ticks.dart';
 
 /// One message: sent on the right, received on the left, with the time and
 /// the read ticks inside.
@@ -17,20 +18,18 @@ class MessageBubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.isMine,
-    required this.isRead,
+    required this.status,
     required this.partnerName,
     required this.media,
     this.startsGroup = true,
-    this.isSending = false,
     this.onCallBack,
   });
 
   final ConversationMessage message;
   final bool isMine;
-  final bool isRead;
 
-  /// Still on its way to the server.
-  final bool isSending;
+  /// Sending, sent, delivered or read. Shown as ticks on own messages.
+  final MessageStatus status;
   final String partnerName;
   final ChatMediaService media;
 
@@ -40,34 +39,24 @@ class MessageBubble extends StatelessWidget {
 
   static Color get _timeColor => AppColors.textPrimary.withValues(alpha: 0.85);
 
+  /// The time and, on your own messages, the ticks.
   Widget _time() => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
+      // Time
       Text(
         clockTime(message.createdAt),
         style: TextStyle(color: _timeColor, fontSize: 11, height: 1.4),
       ),
       if (isMine && message.call == null) ...[
         const SizedBox(width: 3),
-        Icon(
-          // Two ticks against one, so it does not depend on the colour.
-          isSending
-              ? Icons.schedule_rounded
-              : isRead
-              ? Icons.done_all_rounded
-              : Icons.done_rounded,
-          size: 15,
-          color: isRead ? AppColors.accent : _timeColor,
-          semanticLabel: isSending
-              ? 'Sending'
-              : isRead
-              ? 'Read'
-              : 'Sent',
-        ),
+        // Ticks: sending, sent, delivered or read
+        MessageTicks(status, color: _timeColor),
       ],
     ],
   );
 
+  /// A call in the chat: icon, kind of call and how long it took.
   Widget _call(CallEntry call) {
     // The caller did not miss anything: nobody answered.
     final noAnswer = isMine && call.missed;
@@ -82,6 +71,7 @@ class MessageBubble extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Phone or camera icon; a different one for a missed call
         Icon(
           call.missed
               ? Icons.phone_missed_rounded
@@ -97,6 +87,7 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              // "Voice call", "Video call" or "Missed ..."
               Text(
                 label,
                 style: TextStyle(
@@ -105,6 +96,7 @@ class MessageBubble extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
+              // Length, or "No answer"
               if (detail != null)
                 Text(detail, style: TextStyle(color: _timeColor, fontSize: 12)),
             ],
@@ -112,6 +104,7 @@ class MessageBubble extends StatelessWidget {
         ),
         if (call.missed && !isMine && onCallBack != null) ...[
           const SizedBox(width: 6),
+          // "Call back" button on a missed call
           TextButton(
             key: ValueKey('callBack-${message.id}'),
             onPressed: onCallBack,
@@ -122,6 +115,7 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  /// Draws the bubble.
   @override
   Widget build(BuildContext context) {
     final attachment = message.attachment;
@@ -133,8 +127,10 @@ class MessageBubble extends StatelessWidget {
     const round = Radius.circular(16);
     final tail = startsGroup ? const Radius.circular(4) : round;
     final width = MediaQuery.sizeOf(context).width;
+    // Right side for your messages, left side for the others
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      // The coloured bubble
       child: Container(
         margin: EdgeInsets.only(top: startsGroup ? 8 : 2),
         constraints: BoxConstraints(maxWidth: math.min(width * 0.8, 480)),
@@ -156,6 +152,7 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (reply != null) ...[
+                // The message this one answers
                 QuotedMessage(
                   reply: reply,
                   name: _authorOf(reply),
@@ -164,6 +161,7 @@ class MessageBubble extends StatelessWidget {
                 const SizedBox(height: 5),
               ],
               if (attachment != null)
+                // Photo, video, voice message or document
                 AttachmentView(
                   key: ValueKey('attachment-${message.id}'),
                   attachment: attachment,
@@ -171,6 +169,7 @@ class MessageBubble extends StatelessWidget {
                 ),
               if (call != null) _call(call),
               if (message.text.isEmpty)
+                // No text: only the time
                 Padding(
                   padding: isPicture
                       ? const EdgeInsets.fromLTRB(6, 3, 6, 1)
@@ -182,6 +181,7 @@ class MessageBubble extends StatelessWidget {
                   ),
                 )
               else
+                // Text with the time in the bottom corner
                 Stack(
                   children: [
                     Text.rich(
@@ -234,6 +234,7 @@ class QuotedMessage extends StatelessWidget {
   final String name;
   final Color color;
 
+  /// Draws the quote.
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
@@ -245,6 +246,7 @@ class QuotedMessage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Who wrote it
         Text(
           name,
           style: TextStyle(
@@ -253,6 +255,7 @@ class QuotedMessage extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
+        // The quoted text
         Text(
           reply.text,
           maxLines: 2,
@@ -270,8 +273,10 @@ class DayChip extends StatelessWidget {
 
   final DateTime day;
 
+  /// Draws the label.
   @override
   Widget build(BuildContext context) => Center(
+    // Rounded label in the middle
     child: Container(
       margin: const EdgeInsets.only(top: 14, bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -314,6 +319,7 @@ class _SwipeToReplyState extends State<SwipeToReply> {
     if (reply) widget.onReply?.call();
   }
 
+  /// Draws the message and moves it along with the finger.
   @override
   Widget build(BuildContext context) {
     if (widget.onReply == null) return widget.child;
@@ -328,10 +334,12 @@ class _SwipeToReplyState extends State<SwipeToReply> {
         alignment: Alignment.centerLeft,
         children: [
           if (_drag > 8)
+            // Reply arrow that appears while sliding
             Opacity(
               opacity: (_drag / _needed).clamp(0.0, 1.0),
               child: Icon(Icons.reply_rounded, color: AppColors.accent),
             ),
+          // The message, moved to the right
           AnimatedContainer(
             duration: Duration(milliseconds: _drag == 0 ? 160 : 0),
             transform: Matrix4.translationValues(_drag, 0, 0),
@@ -349,16 +357,19 @@ class ChatBackground extends StatelessWidget {
 
   final Widget child;
 
+  /// Draws the pattern with the messages on top.
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
+      // The pattern
       const RepaintBoundary(child: CustomPaint(painter: _DoodlePainter())),
       child,
     ],
   );
 }
 
+/// Paints the small faint icons of the background.
 class _DoodlePainter extends CustomPainter {
   const _DoodlePainter();
 

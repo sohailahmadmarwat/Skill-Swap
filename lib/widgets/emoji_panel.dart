@@ -15,6 +15,7 @@ class EmojiPanel extends StatelessWidget {
   final VoidCallback onChanged;
 
   @override
+  // The emoji list below the chat; its colours follow the theme
   Widget build(BuildContext context) => EmojiPicker(
     textEditingController: controller,
     onEmojiSelected: (_, _) => onChanged(),
